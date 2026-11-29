@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
@@ -15,108 +17,123 @@ import android.opengl.GLUtils
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.AttributeSet
+import android.util.Range
 import android.util.Size
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
-import java.nio.IntBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * A GLSurfaceView that shows the camera preview filtered through a 2D lookup-table (LUT)
- * shader on the GPU. The LUT assets are named in [lutAssets]; index 0 is treated as
- * "no filter" (original) by convention in [MainActivity].
- *
- * Capture is done by reading the filtered GL framebuffer (glReadPixels), so what you
- * save is exactly what you see.
+ * Live camera preview filtered through a 2D lookup-table (LUT) on the GPU, with
+ * VWFNDR-style controls: EV compensation, manual ISO / shutter (where the device
+ * supports it), and aspect-ratio crop. What you see is what you capture.
  */
 class CameraGLView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : GLSurfaceView(context, attrs) {
 
-    private val renderer: LutRenderer
+    data class Caps(
+        val manualSupported: Boolean,
+        val isoRange: Range<Int>?,
+        val exposureRange: Range<Long>?,
+        val evMin: Int,
+        val evMax: Int,
+        val evStep: Double
+    )
+
+    private val renderer = LutRenderer(context)
+    var onCaps: ((Caps) -> Unit)? = null
+        set(value) { field = value; renderer.onCaps = value }
 
     init {
         setEGLContextClientVersion(2)
-        renderer = LutRenderer(context)
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
-    /** 0 = original (bypass LUT), >=1 = lutAssets[index-1]. */
-    fun setFilterIndex(index: Int) {
-        queueEvent { renderer.setFilterIndex(index) }
-    }
+    fun setFilterIndex(i: Int) = queueEvent { renderer.filterIndex = i }
+    fun setAspect(w: Int, h: Int) = queueEvent { renderer.setAspect(w, h) }
+    fun setEvSteps(steps: Int) = queueEvent { renderer.setEv(steps) }
+    fun setManual(manual: Boolean) = queueEvent { renderer.setManual(manual) }
+    fun setIso(iso: Int) = queueEvent { renderer.setIso(iso) }
+    fun setExposure(ns: Long) = queueEvent { renderer.setExposure(ns) }
 
-    /** Capture the current filtered frame as a Bitmap on a background thread. */
-    fun capture(callback: (Bitmap?) -> Unit) {
-        queueEvent { renderer.requestCapture(callback) }
-    }
+    fun capture(cb: (Bitmap?) -> Unit) = queueEvent { renderer.requestCapture(cb) }
 
-    fun onPauseView() {
-        renderer.closeCamera()
-        onPause()
-    }
-
-    fun onResumeView() {
-        onResume()
-    }
+    fun onPauseView() { renderer.closeCamera(); onPause() }
+    fun onResumeView() { onResume() }
 
     private class LutRenderer(val context: Context) : Renderer,
         SurfaceTexture.OnFrameAvailableListener {
 
-        // --- camera texture (external OES) ---
+        var onCaps: ((Caps) -> Unit)? = null
+
         private var cameraTexId = 0
         private lateinit var cameraSurfaceTexture: SurfaceTexture
         private val stMatrix = FloatArray(16)
         @Volatile private var frameAvailable = false
 
-        // --- LUT textures ---
-        private val lutAssets = listOf("gr_lut.png")
+        private val lutAssets = listOf("gr_lut.png", "mono_noir_lut.png", "mono_classic_lut.png")
         private val lutTexIds = IntArray(lutAssets.size)
-        @Volatile private var filterIndex = 0 // 0 = original
+        @Volatile var filterIndex = 0
 
-        // --- GL program ---
         private var program = 0
         private var aPosition = 0
         private var aTexCoord = 0
         private var uStMatrix = 0
+        private var uRot = 0
+        private var uScale = 0
         private var uCameraTex = 0
         private var uLutTex = 0
         private var uUseLut = 0
-        private var uIntensity = 0
 
         private var surfaceW = 0
         private var surfaceH = 0
 
-        // --- camera2 ---
+        // aspect crop (portrait width:height). 0 => full surface.
+        private var aspectW = 3
+        private var aspectH = 2
+        private var cropX = 0; private var cropY = 0; private var cropW = 0; private var cropH = 0
+
+        // orientation / cover-scale
+        private var rotationDeg = 90
+        private var scaleX = 1f
+        private var scaleY = 1f
+
+        // camera2
         private var cameraDevice: CameraDevice? = null
+        private var session: CameraCaptureSession? = null
+        private var previewSurface: Surface? = null
         private var bgThread: HandlerThread? = null
         private var bgHandler: Handler? = null
         private var previewSize = Size(1280, 720)
-        private var sensorOrientation = 90
 
-        // --- capture ---
+        // controls
+        @Volatile private var evSteps = 0
+        @Volatile private var manual = false
+        @Volatile private var isoValue = 100
+        @Volatile private var exposureNs = 1_000_000_0L // 1/100s default
+        private var isoRange: Range<Int>? = null
+        private var exposureRange: Range<Long>? = null
+        private var manualSupported = false
+
         @Volatile private var captureCallback: ((Bitmap?) -> Unit)? = null
 
-        private val quadVertices: FloatBuffer = floatBuf(
-            floatArrayOf(
-                -1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f
-            )
-        )
-        // Texture coords map the full OES texture; the ST matrix handles cropping/flip.
-        private val quadTex: FloatBuffer = floatBuf(
-            floatArrayOf(
-                0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f
-            )
-        )
+        private val quadVertices = floatBuf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+        private val quadTex = floatBuf(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
 
-        fun setFilterIndex(index: Int) { filterIndex = index }
-
+        fun setAspect(w: Int, h: Int) { aspectW = w; aspectH = h; recomputeCrop() }
+        fun setEv(s: Int) { evSteps = s; applyControls() }
+        fun setManual(m: Boolean) { manual = m; applyControls() }
+        fun setIso(v: Int) { isoValue = v; if (manual) applyControls() }
+        fun setExposure(ns: Long) { exposureNs = ns; if (manual) applyControls() }
         fun requestCapture(cb: (Bitmap?) -> Unit) { captureCallback = cb }
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -124,12 +141,12 @@ class CameraGLView @JvmOverloads constructor(
             aPosition = GLES20.glGetAttribLocation(program, "aPosition")
             aTexCoord = GLES20.glGetAttribLocation(program, "aTexCoord")
             uStMatrix = GLES20.glGetUniformLocation(program, "uStMatrix")
+            uRot = GLES20.glGetUniformLocation(program, "uRot")
+            uScale = GLES20.glGetUniformLocation(program, "uScale")
             uCameraTex = GLES20.glGetUniformLocation(program, "uCameraTex")
             uLutTex = GLES20.glGetUniformLocation(program, "uLutTex")
             uUseLut = GLES20.glGetUniformLocation(program, "uUseLut")
-            uIntensity = GLES20.glGetUniformLocation(program, "uIntensity")
 
-            // camera external texture
             val tex = IntArray(1)
             GLES20.glGenTextures(1, tex, 0)
             cameraTexId = tex[0]
@@ -142,19 +159,35 @@ class CameraGLView @JvmOverloads constructor(
             cameraSurfaceTexture = SurfaceTexture(cameraTexId)
             cameraSurfaceTexture.setOnFrameAvailableListener(this)
 
-            // LUT textures
-            for (i in lutAssets.indices) {
-                lutTexIds[i] = loadLutTexture(lutAssets[i])
-            }
-
+            for (i in lutAssets.indices) lutTexIds[i] = loadLutTexture(lutAssets[i])
             openCamera()
         }
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-            surfaceW = width
-            surfaceH = height
-            GLES20.glViewport(0, 0, width, height)
+            surfaceW = width; surfaceH = height
+            recomputeCrop()
             cameraSurfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
+        }
+
+        private fun recomputeCrop() {
+            if (surfaceW == 0 || surfaceH == 0) return
+            // target region aspect (w:h) in portrait
+            val ra = aspectW.toFloat() / aspectH.toFloat()
+            var w = surfaceW; var h = (w / ra).toInt()
+            if (h > surfaceH) { h = surfaceH; w = (h * ra).toInt() }
+            cropW = w; cropH = h
+            cropX = (surfaceW - w) / 2
+            cropY = (surfaceH - h) / 2
+            recomputeCover()
+        }
+
+        private fun recomputeCover() {
+            // content aspect (w/h) as displayed after rotation
+            val landscape = previewSize.width.toFloat() / previewSize.height.toFloat()
+            val contentAspect = if (rotationDeg == 90 || rotationDeg == 270) 1f / landscape else landscape
+            val regionAspect = if (cropH != 0) cropW.toFloat() / cropH.toFloat() else 1f
+            val ratio = contentAspect / regionAspect
+            if (ratio > 1f) { scaleX = 1f / ratio; scaleY = 1f } else { scaleX = 1f; scaleY = ratio }
         }
 
         override fun onDrawFrame(gl: GL10?) {
@@ -168,132 +201,155 @@ class CameraGLView @JvmOverloads constructor(
 
             GLES20.glClearColor(0f, 0f, 0f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            if (cropW == 0 || cropH == 0) return
+            GLES20.glViewport(cropX, cropY, cropW, cropH)
 
             GLES20.glUseProgram(program)
-
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
             GLES20.glUniform1i(uCameraTex, 0)
 
-            val useLut = filterIndex >= 1 && filterIndex <= lutTexIds.size
+            val useLut = filterIndex in 1..lutTexIds.size
             if (useLut) {
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lutTexIds[filterIndex - 1])
                 GLES20.glUniform1i(uLutTex, 1)
             }
             GLES20.glUniform1f(uUseLut, if (useLut) 1f else 0f)
-            GLES20.glUniform1f(uIntensity, 1f)
             GLES20.glUniformMatrix4fv(uStMatrix, 1, false, stMatrix, 0)
+            val rad = Math.toRadians(rotationDeg.toDouble())
+            val c = cos(rad).toFloat(); val s = sin(rad).toFloat()
+            GLES20.glUniformMatrix2fv(uRot, 1, false, floatArrayOf(c, s, -s, c), 0)
+            GLES20.glUniform2f(uScale, scaleX, scaleY)
 
             GLES20.glEnableVertexAttribArray(aPosition)
             GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 0, quadVertices)
             GLES20.glEnableVertexAttribArray(aTexCoord)
             GLES20.glVertexAttribPointer(aTexCoord, 2, GLES20.GL_FLOAT, false, 0, quadTex)
-
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-
             GLES20.glDisableVertexAttribArray(aPosition)
             GLES20.glDisableVertexAttribArray(aTexCoord)
 
             captureCallback?.let { cb ->
                 captureCallback = null
-                val bmp = readPixelsToBitmap(surfaceW, surfaceH)
-                cb(bmp)
+                cb(readPixelsToBitmap(cropX, cropY, cropW, cropH))
             }
         }
 
-        override fun onFrameAvailable(st: SurfaceTexture?) {
-            synchronized(this) { frameAvailable = true }
-        }
+        override fun onFrameAvailable(st: SurfaceTexture?) { synchronized(this) { frameAvailable = true } }
 
-        private fun readPixelsToBitmap(w: Int, h: Int): Bitmap? {
+        private fun readPixelsToBitmap(x: Int, y: Int, w: Int, h: Int): Bitmap? {
             if (w <= 0 || h <= 0) return null
             val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
-            GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+            GLES20.glReadPixels(x, y, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
             buf.rewind()
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             bmp.copyPixelsFromBuffer(buf)
-            // GL origin is bottom-left; flip vertically.
             val m = android.graphics.Matrix().apply { preScale(1f, -1f) }
             return Bitmap.createBitmap(bmp, 0, 0, w, h, m, false)
         }
 
-        // --- camera2 setup ---
         fun openCamera() {
             val mgr = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             try {
-                val cameraId = mgr.cameraIdList.firstOrNull { id ->
-                    val ch = mgr.getCameraCharacteristics(id)
-                    ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+                val cameraId = mgr.cameraIdList.firstOrNull {
+                    mgr.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) ==
+                        CameraCharacteristics.LENS_FACING_BACK
                 } ?: mgr.cameraIdList.firstOrNull() ?: return
 
                 val ch = mgr.getCameraCharacteristics(cameraId)
-                sensorOrientation = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+                rotationDeg = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+                val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
+                manualSupported = caps.contains(
+                    CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
+                isoRange = ch.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+                exposureRange = ch.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+                val evRange = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+                val evStep = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+                val evStepD = if (evStep != null) evStep.numerator.toDouble() / evStep.denominator else 0.5
+                isoValue = isoRange?.lower?.coerceAtLeast(100) ?: 100
+
+                onCaps?.invoke(
+                    Caps(manualSupported, isoRange, exposureRange,
+                        evRange?.lower ?: 0, evRange?.upper ?: 0, evStepD)
+                )
+
                 val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                val sizes = map?.getOutputSizes(SurfaceTexture::class.java)
-                if (sizes != null && sizes.isNotEmpty()) {
-                    previewSize = chooseSize(sizes)
-                }
+                map?.getOutputSizes(SurfaceTexture::class.java)?.let { if (it.isNotEmpty()) previewSize = chooseSize(it) }
                 cameraSurfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
+                recomputeCrop()
 
                 bgThread = HandlerThread("cam").also { it.start() }
                 bgHandler = Handler(bgThread!!.looper)
 
                 if (context.checkSelfPermission(android.Manifest.permission.CAMERA)
-                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    return
-                }
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+
                 mgr.openCamera(cameraId, object : CameraDevice.StateCallback() {
-                    override fun onOpened(device: CameraDevice) {
-                        cameraDevice = device
-                        startPreview(device)
-                    }
+                    override fun onOpened(device: CameraDevice) { cameraDevice = device; startPreview(device) }
                     override fun onDisconnected(device: CameraDevice) { device.close() }
                     override fun onError(device: CameraDevice, error: Int) { device.close() }
                 }, bgHandler)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (e: Exception) { e.printStackTrace() }
         }
 
         private fun chooseSize(sizes: Array<Size>): Size {
-            // Prefer ~1920x1080, 16:9-ish, not larger than 1080p for speed.
             val target = 1920 * 1080
             return sizes.filter { it.width <= 1920 && it.height <= 1920 }
                 .minByOrNull { abs(it.width * it.height - target) } ?: sizes[0]
         }
 
+        private fun buildRequest(device: CameraDevice): CaptureRequest {
+            val b = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+            previewSurface?.let { b.addTarget(it) }
+            if (manual && manualSupported) {
+                b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+                isoRange?.let { b.set(CaptureRequest.SENSOR_SENSITIVITY, isoValue.coerceIn(it.lower, it.upper)) }
+                exposureRange?.let { b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs.coerceIn(it.lower, it.upper)) }
+                b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+            } else {
+                b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, evSteps)
+                b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+            }
+            return b.build()
+        }
+
         private fun startPreview(device: CameraDevice) {
             try {
                 val surface = Surface(cameraSurfaceTexture)
-                val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                builder.addTarget(surface)
-                builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                previewSurface = surface
                 @Suppress("DEPRECATION")
                 device.createCaptureSession(listOf(surface),
-                    object : android.hardware.camera2.CameraCaptureSession.StateCallback() {
-                        override fun onConfigured(session: android.hardware.camera2.CameraCaptureSession) {
-                            try {
-                                session.setRepeatingRequest(builder.build(), null, bgHandler)
-                            } catch (e: Exception) { e.printStackTrace() }
+                    object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(s: CameraCaptureSession) {
+                            session = s
+                            try { s.setRepeatingRequest(buildRequest(device), null, bgHandler) }
+                            catch (e: Exception) { e.printStackTrace() }
                         }
-                        override fun onConfigureFailed(session: android.hardware.camera2.CameraCaptureSession) {}
+                        override fun onConfigureFailed(s: CameraCaptureSession) {}
                     }, bgHandler)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (e: Exception) { e.printStackTrace() }
+        }
+
+        private fun applyControls() {
+            val device = cameraDevice ?: return
+            val s = session ?: return
+            try {
+                s.setRepeatingRequest(buildRequest(device), null, bgHandler)
+            } catch (e: Exception) { e.printStackTrace() }
         }
 
         fun closeCamera() {
+            try { session?.close() } catch (_: Exception) {}
             try { cameraDevice?.close() } catch (_: Exception) {}
-            cameraDevice = null
-            bgThread?.quitSafely()
-            bgThread = null
-            bgHandler = null
+            try { previewSurface?.release() } catch (_: Exception) {}
+            session = null; cameraDevice = null; previewSurface = null
+            bgThread?.quitSafely(); bgThread = null; bgHandler = null
         }
 
         private fun loadLutTexture(assetName: String): Int {
-            val bmp: Bitmap = context.assets.open(assetName).use { BitmapFactory.decodeStream(it) }
+            val bmp = context.assets.open(assetName).use { BitmapFactory.decodeStream(it) }
             val tex = IntArray(1)
             GLES20.glGenTextures(1, tex, 0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
@@ -311,49 +367,43 @@ class CameraGLView @JvmOverloads constructor(
                 ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder())
                     .asFloatBuffer().apply { put(a); position(0) }
 
-            private fun buildProgram(vsrc: String, fsrc: String): Int {
-                val vs = compile(GLES20.GL_VERTEX_SHADER, vsrc)
-                val fs = compile(GLES20.GL_FRAGMENT_SHADER, fsrc)
+            private fun buildProgram(vs: String, fs: String): Int {
+                val v = compile(GLES20.GL_VERTEX_SHADER, vs)
+                val f = compile(GLES20.GL_FRAGMENT_SHADER, fs)
                 val p = GLES20.glCreateProgram()
-                GLES20.glAttachShader(p, vs)
-                GLES20.glAttachShader(p, fs)
-                GLES20.glLinkProgram(p)
-                val status = IntArray(1)
-                GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, status, 0)
-                if (status[0] == 0) {
-                    val log = GLES20.glGetProgramInfoLog(p)
-                    GLES20.glDeleteProgram(p)
-                    throw RuntimeException("Program link failed: $log")
-                }
+                GLES20.glAttachShader(p, v); GLES20.glAttachShader(p, f); GLES20.glLinkProgram(p)
+                val st = IntArray(1)
+                GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, st, 0)
+                if (st[0] == 0) { val l = GLES20.glGetProgramInfoLog(p); GLES20.glDeleteProgram(p); throw RuntimeException("link: $l") }
                 return p
             }
 
             private fun compile(type: Int, src: String): Int {
                 val s = GLES20.glCreateShader(type)
-                GLES20.glShaderSource(s, src)
-                GLES20.glCompileShader(s)
-                val status = IntArray(1)
-                GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, status, 0)
-                if (status[0] == 0) {
-                    val log = GLES20.glGetShaderInfoLog(s)
-                    GLES20.glDeleteShader(s)
-                    throw RuntimeException("Shader compile failed: $log")
-                }
+                GLES20.glShaderSource(s, src); GLES20.glCompileShader(s)
+                val st = IntArray(1)
+                GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, st, 0)
+                if (st[0] == 0) { val l = GLES20.glGetShaderInfoLog(s); GLES20.glDeleteShader(s); throw RuntimeException("compile: $l") }
                 return s
             }
 
             private const val VERT = """
                 attribute vec4 aPosition;
-                attribute vec4 aTexCoord;
+                attribute vec2 aTexCoord;
                 uniform mat4 uStMatrix;
+                uniform mat2 uRot;
+                uniform vec2 uScale;
                 varying vec2 vTexCoord;
                 void main() {
                     gl_Position = aPosition;
-                    vTexCoord = (uStMatrix * aTexCoord).xy;
+                    vec2 uv = aTexCoord - vec2(0.5);
+                    uv = uRot * uv;
+                    uv = uv * uScale;
+                    uv = uv + vec2(0.5);
+                    vTexCoord = (uStMatrix * vec4(uv, 0.0, 1.0)).xy;
                 }
             """
 
-            // Standard GPUImage-style 2D lookup (512x512, 64 levels) with blue interpolation.
             private const val FRAG = """
                 #extension GL_OES_EGL_image_external : require
                 precision highp float;
@@ -361,8 +411,6 @@ class CameraGLView @JvmOverloads constructor(
                 uniform samplerExternalOES uCameraTex;
                 uniform sampler2D uLutTex;
                 uniform float uUseLut;
-                uniform float uIntensity;
-
                 vec4 applyLut(vec4 color) {
                     float blueColor = color.b * 63.0;
                     vec2 quad1;
@@ -371,26 +419,20 @@ class CameraGLView @JvmOverloads constructor(
                     vec2 quad2;
                     quad2.y = floor(ceil(blueColor) / 8.0);
                     quad2.x = ceil(blueColor) - (quad2.y * 8.0);
-                    vec2 texPos1;
-                    texPos1.x = (quad1.x * 0.125) + 0.5/512.0 + ((0.125 - 1.0/512.0) * color.r);
-                    texPos1.y = (quad1.y * 0.125) + 0.5/512.0 + ((0.125 - 1.0/512.0) * color.g);
-                    vec2 texPos2;
-                    texPos2.x = (quad2.x * 0.125) + 0.5/512.0 + ((0.125 - 1.0/512.0) * color.r);
-                    texPos2.y = (quad2.y * 0.125) + 0.5/512.0 + ((0.125 - 1.0/512.0) * color.g);
-                    vec4 newColor1 = texture2D(uLutTex, texPos1);
-                    vec4 newColor2 = texture2D(uLutTex, texPos2);
-                    vec4 newColor = mix(newColor1, newColor2, fract(blueColor));
-                    return vec4(newColor.rgb, color.a);
+                    vec2 t1;
+                    t1.x = (quad1.x * 0.125) + 0.5/512.0 + ((0.125 - 1.0/512.0) * color.r);
+                    t1.y = (quad1.y * 0.125) + 0.5/512.0 + ((0.125 - 1.0/512.0) * color.g);
+                    vec2 t2;
+                    t2.x = (quad2.x * 0.125) + 0.5/512.0 + ((0.125 - 1.0/512.0) * color.r);
+                    t2.y = (quad2.y * 0.125) + 0.5/512.0 + ((0.125 - 1.0/512.0) * color.g);
+                    vec4 n1 = texture2D(uLutTex, t1);
+                    vec4 n2 = texture2D(uLutTex, t2);
+                    vec4 n = mix(n1, n2, fract(blueColor));
+                    return vec4(n.rgb, color.a);
                 }
-
                 void main() {
                     vec4 cam = texture2D(uCameraTex, vTexCoord);
-                    if (uUseLut > 0.5) {
-                        vec4 graded = applyLut(cam);
-                        gl_FragColor = mix(cam, graded, uIntensity);
-                    } else {
-                        gl_FragColor = cam;
-                    }
+                    gl_FragColor = (uUseLut > 0.5) ? applyLut(cam) : cam;
                 }
             """
         }

@@ -22,5 +22,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity android:name=".GalleryActivity" android:exported="false"
+            android:screenOrientation="portrait" />
+        <activity android:name=".ViewerActivity" android:exported="false"
+            android:screenOrientation="portrait" />
+        <activity android:name=".AboutActivity" android:exported="false"
+            android:screenOrientation="portrait" />
+        <activity android:name=".CropActivity" android:exported="false"
+            android:screenOrientation="portrait" />
     </application>
 </manifest>

@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">FndrCam</string>
-    <string name="brand">FNDR + GR</string>
-    <string name="shutter">Shutter</string>
-    <string name="credit">REVERSE ENGINEERED BY MEHEDI ACKERMAN</string>
+    <string name="app_name">CKMRA</string>
+    <string name="brand">CKMRA</string>
+    <string name="github_url">https://github.com/mehedieh</string>
+    <string name="github_handle">MEHEDIEH</string>
+    <string name="instagram_url">https://instagram.com/mehedhk</string>
+    <string name="instagram_handle">@MEHEDHK</string>
 </resources>
