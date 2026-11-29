@@ -258,7 +258,10 @@ class CameraGLView @JvmOverloads constructor(
                 } ?: mgr.cameraIdList.firstOrNull() ?: return
 
                 val ch = mgr.getCameraCharacteristics(cameraId)
-                rotationDeg = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+                val sensor = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+                // Rotate the sampled image upright for a portrait device + back camera.
+                // If the preview ends up upside-down flip to `sensor`; if mirrored-90 use 90.
+                rotationDeg = (360 - sensor) % 360
                 val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
                 manualSupported = caps.contains(
                     CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
@@ -396,11 +399,14 @@ class CameraGLView @JvmOverloads constructor(
                 varying vec2 vTexCoord;
                 void main() {
                     gl_Position = aPosition;
-                    vec2 uv = aTexCoord - vec2(0.5);
+                    // Apply the camera transform (crop + OES flip) first, then rotate
+                    // and cover-scale in texture space so orientation is predictable.
+                    vec2 uv = (uStMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
+                    uv = uv - vec2(0.5);
                     uv = uRot * uv;
                     uv = uv * uScale;
                     uv = uv + vec2(0.5);
-                    vTexCoord = (uStMatrix * vec4(uv, 0.0, 1.0)).xy;
+                    vTexCoord = uv;
                 }
             """
 
