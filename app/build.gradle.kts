@@ -8,15 +8,31 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.mehedi.fndrcam"
+        applicationId = "com.mehedi.ckmra"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // The release workflow passes these from the git tag (v2.0.0 -> 2.0.0) and the run number.
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("versionName") as String?) ?: "2.0.0"
+    }
+
+    // Release signing comes from environment variables (GitHub secrets in CI).
+    // The keystore itself is never committed.
+    val keystorePath = System.getenv("CKMRA_KEYSTORE")
+    signingConfigs {
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("CKMRA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CKMRA_KEY_ALIAS")
+                keyPassword = System.getenv("CKMRA_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

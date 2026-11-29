@@ -42,7 +42,18 @@ film-look presets, and a built-in film-roll gallery.
 
 1. Push this folder to a GitHub repository.
 2. The **Build APK** workflow runs on push (Actions tab).
-3. Download **FndrCam-debug-apk** from the run's Artifacts and install `app-debug.apk`.
+3. Download **CKMRA-debug-apk** from the run's Artifacts and install `app-debug.apk`.
+
+## Release
+
+Releases are built by `.github/workflows/release.yml` when a tag like `v2.0.0` is pushed
+(or a release with a new tag is published on GitHub). It builds a signed release APK and
+attaches `CKMRA-<version>.apk` and its SHA-256 checksum to the GitHub Release.
+
+It needs four repository secrets (Settings > Secrets and variables > Actions):
+`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+The keystore is never committed. Keep a backup of it and its passwords: every future
+update must be signed with the same key.
 
 Photos are saved to `Pictures/CKMRA`.
 
