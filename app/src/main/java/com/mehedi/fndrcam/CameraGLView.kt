@@ -159,7 +159,9 @@ class CameraGLView @JvmOverloads constructor(
         private var cropY = 0
         private var cropW = 0
         private var cropH = 0
-        private var rotationDeg = 270
+        // Extra rotation on top of the camera texture's own transform. Camera2 already rotates
+        // the preview upright for a phone in its natural (portrait) orientation, so this is 0.
+        private var rotationDeg = 0
         private var scaleX = 1f
         private var scaleY = 1f
 
@@ -280,9 +282,12 @@ class CameraGLView @JvmOverloads constructor(
             recomputeCover()
         }
 
+        /** The upright preview is portrait when the sensor is mounted sideways (almost every phone). */
+        private fun portraitContent() = sensorOrientation % 180 != 0
+
         private fun recomputeCover() {
             val landscape = previewSize.width.toFloat() / previewSize.height.toFloat()
-            val contentAspect = if (rotationDeg == 90 || rotationDeg == 270) 1f / landscape else landscape
+            val contentAspect = if (portraitContent()) 1f / landscape else landscape
             val regionAspect = if (cropH != 0) cropW.toFloat() / cropH.toFloat() else 1f
             val ratio = contentAspect / regionAspect
             if (ratio > 1f) { scaleX = 1f / ratio; scaleY = 1f } else { scaleX = 1f; scaleY = ratio }
@@ -410,6 +415,8 @@ class CameraGLView @JvmOverloads constructor(
                 val seen = HashSet<String>()
                 for (s in sameShape) {
                     if (area(s) < 2_000_000L) continue
+                    // skip near-duplicates such as 12.6MP vs 12.5MP
+                    if (out.any { abs(area(it.size) - area(s)) * 20 < area(it.size) }) continue
                     val label = mpLabel(s)
                     if (seen.add(label)) out.add(Res(label, s, false))
                     if (out.size >= 3) break
@@ -460,7 +467,6 @@ class CameraGLView @JvmOverloads constructor(
                 val ch = manager.getCameraCharacteristics(id)
                 chars = ch
                 sensorOrientation = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-                rotationDeg = (360 - sensorOrientation) % 360
                 activeArray = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
 
                 val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
@@ -724,7 +730,7 @@ class CameraGLView @JvmOverloads constructor(
             val surface = previewSurface ?: return
 
             // what is on screen is a centre crop of the frame; undo that first
-            val contentAspect = if (rotationDeg == 90 || rotationDeg == 270)
+            val contentAspect = if (portraitContent())
                 previewSize.height.toFloat() / previewSize.width else previewSize.width.toFloat() / previewSize.height
             val regionAspect = if (cropH > 0) cropW.toFloat() / cropH else contentAspect
             var fu = 1f
@@ -974,14 +980,14 @@ class CameraGLView @JvmOverloads constructor(
                 varying vec2 vTexCoord;
                 void main() {
                     gl_Position = aPosition;
-                    // Apply the camera transform (crop + OES flip) first, then rotate
-                    // and cover-scale in texture space so orientation is predictable.
-                    vec2 uv = (uStMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
-                    uv = uv - vec2(0.5);
+                    // Crop (cover-scale) in screen space, then let the camera's own
+                    // transform map it onto the texture: that transform already includes
+                    // the sensor rotation and the OES flip.
+                    vec2 uv = aTexCoord - vec2(0.5);
                     uv = uRot * uv;
                     uv = uv * uScale;
                     uv = uv + vec2(0.5);
-                    vTexCoord = uv;
+                    vTexCoord = (uStMatrix * vec4(uv, 0.0, 1.0)).xy;
                 }
             """
 
