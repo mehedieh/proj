@@ -40,7 +40,12 @@ class CropView @JvmOverloads constructor(
     private var lastX = 0f
     private var lastY = 0f
 
-    fun setBitmap(bmp: Bitmap) { bitmap = bmp; requestLayout(); invalidate() }
+    fun setBitmap(bmp: Bitmap) {
+        bitmap = bmp
+        if (width > 0 && height > 0) { computeImageRect(); resetCrop() }
+        requestLayout()
+        invalidate()
+    }
 
     fun setAspect(a: Float) {
         aspect = a
@@ -172,6 +177,17 @@ class CropView @JvmOverloads constructor(
         if (cropRect.top < imageRect.top) cropRect.top = imageRect.top
         if (cropRect.right > imageRect.right) cropRect.right = imageRect.right
         if (cropRect.bottom > imageRect.bottom) cropRect.bottom = imageRect.bottom
+    }
+
+    /** The selection as fractions of the image (0..1), for cropping the full-resolution original. */
+    fun getCropNormalized(): RectF? {
+        if (bitmap == null || imageRect.isEmpty) return null
+        return RectF(
+            ((cropRect.left - imageRect.left) / imageRect.width()).coerceIn(0f, 1f),
+            ((cropRect.top - imageRect.top) / imageRect.height()).coerceIn(0f, 1f),
+            ((cropRect.right - imageRect.left) / imageRect.width()).coerceIn(0f, 1f),
+            ((cropRect.bottom - imageRect.top) / imageRect.height()).coerceIn(0f, 1f)
+        )
     }
 
     /** Crop the source bitmap using the current selection. */

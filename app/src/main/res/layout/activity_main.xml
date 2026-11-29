@@ -13,7 +13,37 @@
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent" />
 
-    <!-- top brand -->
+    <!-- grid, level, focus box (does not take touches) -->
+    <com.mehedi.fndrcam.OverlayView
+        android:id="@+id/overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent" />
+
+    <!-- shutter blink -->
+    <View
+        android:id="@+id/shutterBlink"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:alpha="0"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent" />
+
+    <!-- centre crosshair -->
+    <ImageView
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:src="@drawable/crosshair"
+        android:importantForAccessibility="no"
+        app:tint="#FFFFFF"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- top row: brand + aspect -->
     <TextView
         android:id="@+id/brand"
         android:layout_width="wrap_content"
@@ -23,38 +53,86 @@
         android:textSize="13sp"
         android:letterSpacing="0.2"
         android:fontFamily="monospace"
-        android:layout_margin="18dp"
+        android:padding="6dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="12dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
-    <!-- aspect badge -->
     <TextView
         android:id="@+id/aspectBadge"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="3:2"
-        android:textColor="#FFFFFF"
-        android:textSize="12sp"
-        android:fontFamily="monospace"
-        android:background="@drawable/badge"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="3dp"
-        android:layout_margin="18dp"
+        style="@style/Chip"
+        android:text="4:3"
+        android:layout_marginEnd="14dp"
+        android:layout_marginTop="16dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- center crosshair -->
-    <ImageView
-        android:layout_width="26dp"
-        android:layout_height="26dp"
-        android:src="@drawable/crosshair"
-        app:tint="#FFFFFF"
+    <!-- second row: pro chips -->
+    <LinearLayout
+        android:id="@+id/chipRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:layout_marginTop="10dp"
+        android:paddingHorizontal="8dp"
+        app:layout_constraintTop_toBottomOf="@id/brand">
+
+        <TextView android:id="@+id/resChip" style="@style/Chip" android:text="12MP" />
+        <TextView android:id="@+id/rawChip" style="@style/Chip" android:text="RAW OFF" />
+        <TextView android:id="@+id/flashChip" style="@style/Chip" android:text="FLASH OFF" />
+        <TextView android:id="@+id/timerChip" style="@style/Chip" android:text="TIMER OFF" />
+        <TextView android:id="@+id/gridChip" style="@style/Chip" android:text="GRID" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/savingLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="DEVELOPING…"
+        android:textColor="#C6F432"
+        android:textSize="11sp"
+        android:letterSpacing="0.15"
+        android:fontFamily="monospace"
+        android:layout_marginTop="8dp"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/chipRow"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- self-timer countdown -->
+    <TextView
+        android:id="@+id/countdownText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="#FFFFFF"
+        android:textSize="96sp"
+        android:fontFamily="sans-serif-light"
+        android:visibility="gone"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- EV slider labels -->
+    <!-- zoom + EV readouts -->
+    <TextView
+        android:id="@+id/zoomLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="1.0×"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:fontFamily="monospace"
+        android:background="@drawable/badge"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="4dp"
+        android:alpha="0"
+        android:layout_marginBottom="8dp"
+        app:layout_constraintBottom_toTopOf="@id/evValue"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
     <TextView
         android:id="@+id/evValue"
         android:layout_width="wrap_content"
@@ -68,7 +146,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- control cells row -->
+    <!-- control cells -->
     <LinearLayout
         android:id="@+id/cellRow"
         android:layout_width="match_parent"
@@ -100,11 +178,11 @@
 
         <LinearLayout style="@style/Cell" android:id="@+id/cellPreset">
             <TextView style="@style/CellLabel" android:text="PRESET" />
-            <TextView style="@style/CellValue" android:id="@+id/presetValue" android:text="GR" />
+            <TextView style="@style/CellValue" android:id="@+id/presetValue" android:text="NATURAL" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- bottom bar: gallery thumb, shutter, EV -/+ -->
+    <!-- bottom bar: gallery, shutter, EV -/+ -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"
@@ -119,6 +197,7 @@
             android:scaleType="centerCrop"
             android:background="@drawable/badge"
             android:src="@drawable/ic_gallery"
+            android:contentDescription="Gallery"
             android:layout_marginStart="28dp"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -128,6 +207,7 @@
             android:id="@+id/shutterButton"
             android:layout_width="76dp"
             android:layout_height="76dp"
+            android:contentDescription="Shutter"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -143,6 +223,7 @@
                 android:layout_height="26dp"
                 android:layout_gravity="center"
                 android:src="@drawable/crosshair"
+                android:importantForAccessibility="no"
                 app:tint="#000000" />
         </FrameLayout>
 

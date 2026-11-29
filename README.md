@@ -1,48 +1,49 @@
 # CKMRA
 
-CKMRA — a minimal VWFNDR-style Android camera with a live `.cube` LUT filter, manual controls,
-and a built-in gallery. Your **GR STREET** look is baked into the live preview on the GPU,
-so what you see is what you capture.
+A minimal, VWFNDR-style Android camera with a real full-resolution photo pipeline,
+film-look presets, and a built-in film-roll gallery.
 
-## Features
+## Image quality
 
-- **Live filtered preview** (OpenGL ES 2.0) — four looks: NONE, GR STREET, MONO NOIR,
-  MONO CLASSIC. Tap the **PRESET** cell to pick from the list.
-- **Control cells**: LENS · SPEED · ISO · MODE · PRESET, plus an **EV** slider and an
-  **aspect-ratio** badge (3:2 / 16:9 / 1:1)
-- **Center crosshair** reticle and a lime **crosshair shutter**
-- **MODE P / M**: P = auto with EV compensation; M = manual ISO + shutter
-  (on devices whose camera reports manual-sensor support)
-- **Built-in gallery** ("FILM ROLL") — grid of your shots, tap to view full screen
-- **About** screen (swipe left on the viewfinder, or tap the CKMRA logo) with GitHub + Instagram links
-- **Crop**: open a photo in the gallery, tap CROP, drag the box / pick an aspect, SAVE a cropped copy
-- Saves to **Pictures/CKMRA**
+- **NATURAL look by default**: an iPhone-inspired grade (lifted shadow detail, soft highlight
+  roll-off, slight warmth, vibrance that leaves skin alone) on top of the phone's own processing.
+  It is not Apple's pipeline, which isn't public; it is tuned to the same traits.
+- **Real stills, not screenshots**: photos come from the camera's still pipeline at full sensor
+  resolution with high-quality noise reduction, sharpening, lens shading, aberration correction,
+  and optical stabilisation where the lens has it.
+- **Same look in preview and photo**: the GPU preview and the CPU photo pipeline use the same LUT
+  maths (verified to within half a level).
+- **Resolution per lens**: tap the MP chip, e.g. `12.5MP` (default, binned: cleaner, faster, like
+  an iPhone) or `50MP` (full sensor: most detail in good light). Full-sensor modes appear only
+  when the phone exposes them to apps.
+- **RAW+JPG**: saves an Adobe DNG next to the JPEG on lenses that support RAW.
+- **EXIF**: ISO, shutter, aperture, focal length (35mm-equiv), EV, look name, upright orientation.
 
-## Build the APK with GitHub Actions (no PC toolchain needed)
+## Shooting
 
-1. Create a new GitHub repository.
-2. Upload everything in this folder, keeping the structure.
-3. Open the **Actions** tab — the **Build APK** workflow runs on push.
-4. When it's green, open the run and download **FndrCam-debug-apk** from *Artifacts*.
-5. Unzip, copy `app-debug.apk` to your phone, install it.
+- Looks: NONE · NATURAL · GR STREET · MONO NOIR · MONO CLASSIC (tap PRESET)
+- LENS: every back camera, labelled by 35mm-equivalent focal length
+- MODE P (auto + EV) / M (manual ISO + shutter, where supported)
+- Tap to focus and meter; long-press to return to auto focus
+- Pinch to zoom
+- Aspect 4:3 (native) · 3:2 · 16:9 · 1:1
+- Grid + horizon level, self-timer (3s / 10s), flash torch
+- Shutter sound, haptic, and blink; photos stay upright when you shoot in landscape
+- Swipe left (or tap the logo) for About
 
-Debug build, signed with Android's debug key. No license check — it is your own app.
+## Gallery
 
-## What's fully wired vs. device-dependent
+- Film roll with fast thumbnails (handles 50MP files)
+- Viewer with an exposure strip: shape · focal · ISO · shutter · aperture · EV · MP
+- Crop (free / 1:1 / 4:5 / 16:9) cut from the original at full resolution, metadata kept
+- Share and delete
 
-- **Filter, EV, aspect crop, shutter, gallery**: fully functional.
-- **Manual ISO / SPEED (MODE M)**: works where the camera reports MANUAL_SENSOR.
-  If not supported, tapping MODE shows a notice and stays on P.
-- **LENS**: label only for now (single logical camera). Multi-lens switching can be added.
-- **Orientation**: the preview rotation uses the sensor orientation. If the preview is
-  sideways or mirrored on your phone, it's a one-line constant to flip — tell me what you
-  see and I'll adjust `rotationDeg` handling in `CameraGLView.kt`.
-- Capture is at preview resolution (~1080p); full-sensor capture can be added later.
+## Build the APK with GitHub Actions
 
-## Add more filters
+1. Push this folder to a GitHub repository.
+2. The **Build APK** workflow runs on push (Actions tab).
+3. Download **FndrCam-debug-apk** from the run's Artifacts and install `app-debug.apk`.
 
-1. Make a 512×512 lookup PNG from any `.cube` (same layout as `app/src/main/assets/gr_lut.png`).
-2. Put it in `app/src/main/assets/`.
-3. Add its filename to `lutAssets` in `CameraGLView.kt` and a name to `filterNames` in `MainActivity.kt`.
+Photos are saved to `Pictures/CKMRA`.
 
 Built by Md Mehedi Hasan Shanto.
