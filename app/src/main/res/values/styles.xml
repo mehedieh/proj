@@ -67,29 +67,39 @@
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
-    <!-- Nothing-inspired glass controls -->
-    <style name="GlassChip">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">36dp</item>
-        <item name="android:minWidth">36dp</item>
-        <item name="android:gravity">center</item>
-        <item name="android:textColor">#FFFFFF</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:letterSpacing">0.08</item>
-        <item name="android:fontFamily">monospace</item>
-        <item name="android:background">@drawable/glass_pill</item>
-        <item name="android:paddingHorizontal">11dp</item>
-        <item name="android:drawablePadding">4dp</item>
-        <item name="android:layout_marginHorizontal">3dp</item>
-        <item name="android:maxLines">1</item>
+    <!-- matte camera controls -->
+    <style name="RoundBtn">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:background">@drawable/circle_btn</item>
+        <item name="android:scaleType">center</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
-    <style name="GlassRound">
-        <item name="android:layout_width">48dp</item>
-        <item name="android:layout_height">48dp</item>
-        <item name="android:background">@drawable/glass_circle</item>
-        <item name="android:scaleType">center</item>
+    <style name="CondText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.1</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:maxLines">1</item>
+    </style>
+    <style name="SegText" parent="CondText">
+        <item name="android:layout_height">30dp</item>
+        <item name="android:minWidth">64dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+    <style name="ChipText" parent="CondText">
+        <item name="android:layout_height">24dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">10dp</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:background">@drawable/chip_bg</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>

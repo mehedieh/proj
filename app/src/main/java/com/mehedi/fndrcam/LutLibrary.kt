@@ -22,7 +22,11 @@ data class Look(
     val name: String,
     val short: String,
     val source: String?,
-    val custom: Boolean
+    val custom: Boolean,
+    /** Label colour on the recipe card. */
+    val color: Int = 0xFF3A3A3A.toInt(),
+    /** The recipe's default film effects (grain, halation, border...). */
+    val fx: FxParams = FxParams()
 )
 
 object LutLibrary {
@@ -32,13 +36,38 @@ object LutLibrary {
     private const val N = 64          // output grid (matches the built-in 512x512 LUT images)
     private const val MAX_CUBE = 129  // largest .cube we accept (65 and 33 are the usual sizes)
 
-    private val builtIn = listOf(
-        Look("none", "NONE", "NONE", null, false),
-        Look("natural", "NATURAL", "NATURAL", "asset:natural_lut.png", false),
-        Look("gr", "GR STREET", "GR", "asset:gr_lut.png", false),
-        Look("noir", "MONO NOIR", "NOIR", "asset:mono_noir_lut.png", false),
-        Look("classic", "MONO CLASSIC", "CLASSIC", "asset:mono_classic_lut.png", false)
-    )
+    private fun c(hex: String) = android.graphics.Color.parseColor(hex)
+
+    /** Built-in recipes: a colour LUT (tools/lutgen.py) plus default effects. */
+    private val builtIn by lazy {
+        listOf(
+            Look("none", "NONE", "NONE", null, false, c("#4A4A4A")),
+            Look("natural", "NATURAL", "NATURAL", "asset:natural_lut.png", false, c("#B9A58A")),
+            Look("portrait160", "PORTRAIT 160", "P160", "asset:portrait160_lut.png", false, c("#8E8AD8"),
+                FxParams(grain = 0.18f, grainSize = 0.3f, grainBlur = 0.5f, halation = 0.12f)),
+            Look("golden200", "GOLDEN 200", "G200", "asset:golden200_lut.png", false, c("#F0A733"),
+                FxParams(grain = 0.3f, grainSize = 0.35f, grainBlur = 0.4f, halation = 0.2f, vignette = 0.2f)),
+            Look("cine800t", "CINE 800T", "800T", "asset:cine800t_lut.png", false, c("#2F78B4"),
+                FxParams(grain = 0.35f, grainSize = 0.4f, grainBlur = 0.45f, halation = 0.55f, bloom = 0.15f, vignette = 0.15f)),
+            Look("teal_amber", "TEAL & AMBER", "T&A", "asset:teal_amber_lut.png", false, c("#23978F"),
+                FxParams(grain = 0.12f, vignette = 0.25f, halation = 0.1f)),
+            Look("muted", "MUTED", "MUTED", "asset:muted_lut.png", false, c("#7E8E74"),
+                FxParams(grain = 0.2f, grainBlur = 0.6f, blur = 0.1f)),
+            Look("alpine", "ALPINE", "ALPINE", "asset:alpine_lut.png", false, c("#4C7638"),
+                FxParams(grain = 0.25f, grainSize = 0.35f, vignette = 0.2f, border = Borders.PRINT)),
+            Look("bright400", "BRIGHT 400", "B400", "asset:bright400_lut.png", false, c("#E2BE3C"),
+                FxParams(grain = 0.45f, grainSize = 0.5f, grainBlur = 0.55f, blur = 0.25f, bloom = 0.3f, border = Borders.FILM)),
+            Look("digiccd", "DIGI CCD", "CCD", "asset:digiccd_lut.png", false, c("#3FB0E6"),
+                FxParams(grain = 0.15f, grainSize = 0.1f, grainBlur = 0f, bloom = 0.35f)),
+            Look("mono400", "MONO 400", "M400", "asset:mono400_lut.png", false, c("#8C8C8C"),
+                FxParams(grain = 0.5f, grainSize = 0.45f, grainBlur = 0.35f, vignette = 0.25f)),
+            Look("gr", "GR STREET", "GR", "asset:gr_lut.png", false, c("#B4552F")),
+            Look("noir", "MONO NOIR", "NOIR", "asset:mono_noir_lut.png", false, c("#2B2B2B"),
+                FxParams(grain = 0.3f, vignette = 0.3f)),
+            Look("classic", "MONO CLASSIC", "CLASSIC", "asset:mono_classic_lut.png", false, c("#6E6E6E"),
+                FxParams(grain = 0.25f))
+        )
+    }
 
     private fun dir(ctx: Context): File = File(ctx.filesDir, DIR).also { it.mkdirs() }
 
@@ -53,7 +82,7 @@ object LutLibrary {
         // file name: <millis>_<SANITISED_NAME>.png
         val stem = f.name.removeSuffix(".png")
         val name = stem.substringAfter('_', stem).replace('_', ' ').trim().ifEmpty { "CUSTOM" }
-        return Look("file:" + f.name, name, shortName(name), "file:" + f.absolutePath, true)
+        return Look("file:" + f.name, name, shortName(name), "file:" + f.absolutePath, true, 0xFF5A5A5A.toInt())
     }
 
     private fun shortName(name: String): String =

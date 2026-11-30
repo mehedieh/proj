@@ -40,20 +40,20 @@ class WbPadView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val rect = RectF()
     private val clip = Path()
-    private val accent = Color.parseColor("#D71921")
+    private val accent = Color.parseColor("#FFD23F")
     private var lastStepK = 0
     private var lastStepT = 0
 
     private val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 0, 0, 0) }
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(25, 0, 0, 0) }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(60, 255, 255, 255); strokeWidth = 1f * density
     }
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 1f * density; color = Color.argb(70, 255, 255, 255)
     }
-    private val knobFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 255, 255, 255) }
+    private val knobFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(230, 15, 15, 15) }
     private val knobRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 1.5f * density; color = Color.WHITE
     }
@@ -79,18 +79,18 @@ class WbPadView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val inset = 1f * density
         rect.set(inset, inset, w - inset, h - inset)
-        val r = 18f * density
+        val r = 12f * density
         clip.reset()
         clip.addRoundRect(rect, r, r, Path.Direction.CW)
         tempPaint.shader = LinearGradient(
             rect.left, 0f, rect.right, 0f,
-            intArrayOf(Color.parseColor("#3B5BFF"), Color.parseColor("#6E7BD9"), Color.parseColor("#3A3A3A"),
-                Color.parseColor("#D99A4E"), Color.parseColor("#FF8A1F")),
+            intArrayOf(Color.parseColor("#3FA9F5"), Color.parseColor("#7C63F2"), Color.parseColor("#C95FD6"),
+                Color.parseColor("#F2609E"), Color.parseColor("#FFB347")),
             null, Shader.TileMode.CLAMP
         )
         tintPaint.shader = LinearGradient(
             0f, rect.top, 0f, rect.bottom,
-            intArrayOf(Color.argb(150, 200, 60, 230), Color.argb(0, 0, 0, 0), Color.argb(150, 40, 200, 110)),
+            intArrayOf(Color.argb(110, 230, 80, 255), Color.argb(0, 0, 0, 0), Color.argb(170, 150, 235, 90)),
             null, Shader.TileMode.CLAMP
         )
     }
@@ -106,22 +106,13 @@ class WbPadView @JvmOverloads constructor(
         canvas.drawRect(rect, shade)
         canvas.drawLine(rect.centerX(), rect.top, rect.centerX(), rect.bottom, linePaint)
         canvas.drawLine(rect.left, rect.centerY(), rect.right, rect.centerY(), linePaint)
-        // dot grid
-        val step = 14f * density
-        dotPaint.alpha = 40
-        var y = rect.top + step / 2f
-        while (y < rect.bottom) {
-            var x = rect.left + step / 2f
-            while (x < rect.right) { canvas.drawCircle(x, y, 0.9f * density, dotPaint); x += step }
-            y += step
-        }
         canvas.restore()
         canvas.drawPath(clip, border)
 
         val k = kelvin
         val kx = if (k == null) rect.centerX() else xFor(k)
         val ky = if (k == null) rect.centerY() else yFor(tint)
-        val r = 13f * density
+        val r = 10f * density
         if (k == null) {
             knobRing.alpha = 110
             canvas.drawCircle(kx, ky, r, knobRing)

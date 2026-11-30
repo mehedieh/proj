@@ -92,7 +92,7 @@ class CameraGLView @JvmOverloads constructor(
     data class CaptureSpec(
         val lookName: String,
         val lutSource: String?,
-        val lutStrength: Float,
+        val fx: FxParams,
         val aspectLong: Int,
         val aspectShort: Int
     )
@@ -125,8 +125,9 @@ class CameraGLView @JvmOverloads constructor(
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
-    fun setLook(source: String?, strength: Float) = queueEvent { renderer.lookSource = source; renderer.lookStrength = strength }
-    fun setLookStrength(strength: Float) = queueEvent { renderer.lookStrength = strength }
+    fun setLook(source: String?) = queueEvent { renderer.lookSource = source }
+    /** Look strength + film effects; applied live to the preview. */
+    fun setFx(fx: FxParams) = queueEvent { renderer.fx = fx }
     fun forgetLut(source: String) = queueEvent { renderer.forgetLut(source) }
     /** Portrait viewfinder shape: short side x long side (e.g. 3 x 4). */
     fun setAspect(shortSide: Int, longSide: Int) = queueEvent { renderer.setAspect(shortSide, longSide) }
@@ -176,7 +177,7 @@ class CameraGLView @JvmOverloads constructor(
 
         private val lutTex = HashMap<String, Int>()
         @Volatile var lookSource: String? = "asset:natural_lut.png"
-        @Volatile var lookStrength = 1f
+        @Volatile var fx = FxParams()
         @Volatile var peaking = false
         @Volatile var zebra = false
         @Volatile var thumbRequested = false
@@ -193,6 +194,27 @@ class CameraGLView @JvmOverloads constructor(
         private var uPeak = 0
         private var uZebra = 0
         private var uTexel = 0
+        private var uFx1 = 0
+        private var uFx2 = 0
+        private var uSeed = 0
+        private var uBlurTex = 0
+        private var uNoiseN = 0
+        private var uNoiseL = 0
+
+        // blur passes for diffusion / bloom / halation: quarter-size ping-pong targets
+        private var blurProgram = 0
+        private var bPos = 0
+        private var bTex = 0
+        private var bStep = 0
+        private var bSrc = 0
+        private val fboIds = IntArray(2)
+        private val fboTex = IntArray(2)
+        private var fboW = 0
+        private var fboH = 0
+        private var fboOk = false
+        private var noiseNearest = 0
+        private var noiseLinear = 0
+        private val seedRnd = java.util.Random()
 
         private var surfaceW = 0
         private var surfaceH = 0
@@ -461,6 +483,31 @@ class CameraGLView @JvmOverloads constructor(
             uPeak = GLES20.glGetUniformLocation(program, "uPeak")
             uZebra = GLES20.glGetUniformLocation(program, "uZebra")
             uTexel = GLES20.glGetUniformLocation(program, "uTexel")
+            uFx1 = GLES20.glGetUniformLocation(program, "uFx1")
+            uFx2 = GLES20.glGetUniformLocation(program, "uFx2")
+            uSeed = GLES20.glGetUniformLocation(program, "uSeed")
+            uBlurTex = GLES20.glGetUniformLocation(program, "uBlurTex")
+            uNoiseN = GLES20.glGetUniformLocation(program, "uNoiseN")
+            uNoiseL = GLES20.glGetUniformLocation(program, "uNoiseL")
+
+            blurProgram = buildProgram(BLUR_VERT, BLUR_FRAG)
+            bPos = GLES20.glGetAttribLocation(blurProgram, "aPosition")
+            bTex = GLES20.glGetAttribLocation(blurProgram, "aTexCoord")
+            bStep = GLES20.glGetUniformLocation(blurProgram, "uStep")
+            bSrc = GLES20.glGetUniformLocation(blurProgram, "uTex")
+
+            // give every sampler its own texture unit up front: drivers may refuse to draw when a
+            // sampler2D and the external camera sampler both point at unit 0, even if unused
+            GLES20.glUseProgram(program)
+            GLES20.glUniform1i(uCameraTex, 0)
+            GLES20.glUniform1i(uLutTex, 1)
+            GLES20.glUniform1i(uBlurTex, 2)
+            GLES20.glUniform1i(uNoiseN, 3)
+            GLES20.glUniform1i(uNoiseL, 4)
+
+            noiseNearest = makeNoiseTexture(GLES20.GL_NEAREST)
+            noiseLinear = makeNoiseTexture(GLES20.GL_LINEAR)
+            fboW = 0; fboH = 0; fboOk = false // old targets died with the old context
 
             val tex = IntArray(1)
             GLES20.glGenTextures(1, tex, 0)
@@ -519,7 +566,7 @@ class CameraGLView @JvmOverloads constructor(
             return t
         }
 
-        private fun drawQuad(lut: Int, mix: Float, effects: Boolean) {
+        private fun drawQuad(lut: Int, mix: Float, effects: Boolean, blurTex: Int = 0) {
             GLES20.glUseProgram(program)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
@@ -535,6 +582,25 @@ class CameraGLView @JvmOverloads constructor(
             GLES20.glUniform1f(uPeak, if (effects && peaking) 1f else 0f)
             GLES20.glUniform1f(uZebra, if (effects && zebra) 1f else 0f)
             GLES20.glUniform2f(uTexel, 1.5f / previewSize.width, 1.5f / previewSize.height)
+            val f = fx
+            if (effects) {
+                GLES20.glUniform4f(uFx1, f.blur, f.bloom, f.halation, f.vignette)
+                val cell = Effects.grainCellPx(f, min(cropW, cropH))
+                GLES20.glUniform4f(uFx2, f.grain, cell, f.grainBlur, if (blurTex != 0) 1f else 0f)
+                GLES20.glUniform2f(uSeed, seedRnd.nextFloat() * 256f, seedRnd.nextFloat() * 256f)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurTex)
+                GLES20.glUniform1i(uBlurTex, 2)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, noiseNearest)
+                GLES20.glUniform1i(uNoiseN, 3)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE4)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, noiseLinear)
+                GLES20.glUniform1i(uNoiseL, 4)
+            } else {
+                GLES20.glUniform4f(uFx1, 0f, 0f, 0f, 0f)
+                GLES20.glUniform4f(uFx2, 0f, 1f, 0f, 0f)
+            }
             GLES20.glUniformMatrix4fv(uStMatrix, 1, false, stMatrix, 0)
             GLES20.glUniform2f(uScale, scaleX, scaleY)
 
@@ -562,7 +628,7 @@ class CameraGLView @JvmOverloads constructor(
             }
 
             val lut = lutTexture(lookSource)
-            val mix = lookStrength
+            val mix = fx.intensity
 
             // Side passes drawn into the back buffer's corner, read back, then painted over below.
             if (cropW > 0 && cropH > 0 && surfaceW >= 160 && surfaceH >= 160) {
@@ -576,12 +642,94 @@ class CameraGLView @JvmOverloads constructor(
                 }
             }
 
+            // blurred quarter-size copy for diffusion / bloom / halation
+            var blurred = 0
+            if (fx.needsBlurMap() && cropW > 0 && cropH > 0) blurred = blurPasses(lut, mix)
+
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, surfaceW, surfaceH)
             GLES20.glClearColor(0f, 0f, 0f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             if (cropW == 0 || cropH == 0) return
             GLES20.glViewport(cropX, cropY, cropW, cropH)
-            drawQuad(lut, mix, effects = true)
+            drawQuad(lut, mix, effects = true, blurTex = blurred)
+        }
+
+        private fun makeNoiseTexture(filter: Int): Int {
+            val t = IntArray(1)
+            GLES20.glGenTextures(1, t, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t[0])
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, filter)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, filter)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+            GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+            val n = Effects.NOISE_SIZE
+            val buf = ByteBuffer.allocateDirect(n * n).order(ByteOrder.nativeOrder())
+            buf.put(Effects.NOISE); buf.rewind()
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, n, n, 0,
+                GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, buf)
+            return t[0]
+        }
+
+        private fun ensureFbos(w: Int, h: Int): Boolean {
+            if (fboOk && w == fboW && h == fboH) return true
+            if (fboW != 0) {
+                GLES20.glDeleteFramebuffers(2, fboIds, 0)
+                GLES20.glDeleteTextures(2, fboTex, 0)
+            }
+            fboW = w; fboH = h
+            GLES20.glGenFramebuffers(2, fboIds, 0)
+            GLES20.glGenTextures(2, fboTex, 0)
+            fboOk = true
+            for (i in 0..1) {
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex[i])
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0,
+                    GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboIds[i])
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
+                    GLES20.GL_TEXTURE_2D, fboTex[i], 0)
+                if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) fboOk = false
+            }
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            return fboOk
+        }
+
+        /** Grade into a quarter-size target, then blur it (separable 9-tap gaussian). Returns the texture. */
+        private fun blurPasses(lut: Int, mix: Float): Int {
+            val w = max(16, cropW / 4)
+            val h = max(16, cropH / 4)
+            if (!ensureFbos(w, h)) return 0
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboIds[0])
+            GLES20.glViewport(0, 0, w, h)
+            drawQuad(lut, mix, effects = false)
+            // sigma relative to the frame's short side; taps are 2 sigma-units apart / 2
+            val sigma = Effects.BLUR_SIGMA * min(w, h)
+            val step = sigma / 2f
+            blurPass(fboTex[0], fboIds[1], step / w, 0f, w, h)
+            blurPass(fboTex[1], fboIds[0], 0f, step / h, w, h)
+            return fboTex[0]
+        }
+
+        private fun blurPass(src: Int, dst: Int, sx: Float, sy: Float, w: Int, h: Int) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, dst)
+            GLES20.glViewport(0, 0, w, h)
+            GLES20.glUseProgram(blurProgram)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, src)
+            GLES20.glUniform1i(bSrc, 0)
+            GLES20.glUniform2f(bStep, sx, sy)
+            GLES20.glEnableVertexAttribArray(bPos)
+            GLES20.glVertexAttribPointer(bPos, 2, GLES20.GL_FLOAT, false, 0, quadVertices)
+            GLES20.glEnableVertexAttribArray(bTex)
+            GLES20.glVertexAttribPointer(bTex, 2, GLES20.GL_FLOAT, false, 0, quadTex)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDisableVertexAttribArray(bPos)
+            GLES20.glDisableVertexAttribArray(bTex)
         }
 
         private fun grabThumb() {
@@ -1384,7 +1532,7 @@ class CameraGLView @JvmOverloads constructor(
                     val lut = spec.lutSource?.let { LutTable.load(context, it) }
                     val bmp = PhotoProcessor.render(
                         bytes, PhotoProcessor.exifRotation(bytes), spec.aspectLong, spec.aspectShort,
-                        lut, spec.lutStrength
+                        lut, spec.fx
                     )
                     val focal = r.get(CaptureResult.LENS_FOCAL_LENGTH)
                     val meta = PhotoProcessor.Meta(
@@ -1604,13 +1752,42 @@ class CameraGLView @JvmOverloads constructor(
                 uniform mat4 uStMatrix;
                 uniform vec2 uScale;
                 varying vec2 vTexCoord;
+                varying vec2 vUv;
                 void main() {
                     gl_Position = aPosition;
+                    vUv = aTexCoord;
                     // Crop (cover-scale) in screen space, then let the camera's own transform map it
                     // onto the texture: that transform already includes the sensor rotation, the OES
                     // flip, and the mirror for the front camera.
                     vec2 uv = (aTexCoord - vec2(0.5)) * uScale + vec2(0.5);
                     vTexCoord = (uStMatrix * vec4(uv, 0.0, 1.0)).xy;
+                }
+            """
+
+            private const val BLUR_VERT = """
+                attribute vec4 aPosition;
+                attribute vec2 aTexCoord;
+                varying vec2 vUv;
+                void main() { gl_Position = aPosition; vUv = aTexCoord; }
+            """
+
+            private const val BLUR_FRAG = """
+                #ifdef GL_FRAGMENT_PRECISION_HIGH
+                precision highp float;
+                #else
+                precision mediump float;
+                #endif
+                varying vec2 vUv;
+                uniform sampler2D uTex;
+                uniform vec2 uStep;
+                void main() {
+                    // 9 taps, gaussian with sigma = 2 taps
+                    vec3 c = texture2D(uTex, vUv).rgb * 0.2042;
+                    c += (texture2D(uTex, vUv + uStep).rgb + texture2D(uTex, vUv - uStep).rgb) * 0.1802;
+                    c += (texture2D(uTex, vUv + uStep * 2.0).rgb + texture2D(uTex, vUv - uStep * 2.0).rgb) * 0.1238;
+                    c += (texture2D(uTex, vUv + uStep * 3.0).rgb + texture2D(uTex, vUv - uStep * 3.0).rgb) * 0.0663;
+                    c += (texture2D(uTex, vUv + uStep * 4.0).rgb + texture2D(uTex, vUv - uStep * 4.0).rgb) * 0.0276;
+                    gl_FragColor = vec4(c, 1.0);
                 }
             """
 
@@ -1629,6 +1806,14 @@ class CameraGLView @JvmOverloads constructor(
                 uniform float uPeak;
                 uniform float uZebra;
                 uniform vec2 uTexel;
+                uniform vec4 uFx1;   // blur, bloom, halation, vignette
+                uniform vec4 uFx2;   // grain, grain cell (px), grain blur, has blur texture
+                uniform vec2 uSeed;
+                uniform sampler2D uBlurTex;
+                uniform sampler2D uNoiseN;
+                uniform sampler2D uNoiseL;
+                varying vec2 vUv;
+                vec3 screen(vec3 a, vec3 b) { return vec3(1.0) - (vec3(1.0) - a) * (vec3(1.0) - b); }
                 vec3 applyLut(vec3 color) {
                     float blueColor = color.b * 63.0;
                     vec2 quad1;
@@ -1651,6 +1836,27 @@ class CameraGLView @JvmOverloads constructor(
                 void main() {
                     vec3 col = texture2D(uCameraTex, vTexCoord).rgb;
                     if (uUseLut > 0.5) col = mix(col, applyLut(clamp(col, 0.0, 1.0)), uLutMix);
+                    // film effects: same formulas as Effects.kt (CPU photo path)
+                    if (uFx2.w > 0.5) {
+                        vec3 b = texture2D(uBlurTex, vUv).rgb;
+                        col = mix(col, b, uFx1.x * 0.85);
+                        float lb = luma(b);
+                        if (uFx1.y > 0.001) col = screen(col, b * (smoothstep(0.55, 1.0, lb) * uFx1.y * 0.6));
+                        if (uFx1.z > 0.001) col = screen(col, vec3(1.0, 0.35, 0.15) * (smoothstep(0.7, 1.0, lb) * uFx1.z * 0.7));
+                    }
+                    if (uFx1.w > 0.001) {
+                        vec2 q = (vUv - 0.5) * 2.0;
+                        float dv = length(q) / 1.4142;
+                        col *= 1.0 - uFx1.w * 0.6 * smoothstep(0.35, 1.0, dv);
+                    }
+                    if (uFx2.x > 0.001) {
+                        vec2 p = gl_FragCoord.xy / uFx2.y + uSeed;
+                        float ns = texture2D(uNoiseN, p / 256.0).r * 2.0 - 1.0;
+                        float nl = texture2D(uNoiseL, p / 256.0).r * 2.0 - 1.0;
+                        float n = mix(ns, nl, uFx2.z);
+                        float lg = luma(col);
+                        col += vec3(n * uFx2.x * 0.14 * (0.35 + 0.65 * (1.0 - abs(2.0 * lg - 1.0))));
+                    }
                     if (uZebra > 0.5 && luma(col) > 0.96) {
                         float s = mod(floor((gl_FragCoord.x + gl_FragCoord.y) / 7.0), 2.0);
                         col = mix(col, vec3(0.0), s * 0.8);
@@ -1663,7 +1869,7 @@ class CameraGLView @JvmOverloads constructor(
                         float e = abs(l - r) + abs(u - d);
                         if (e > 0.22) col = mix(col, vec3(0.843, 0.098, 0.129), 0.9);
                     }
-                    gl_FragColor = vec4(col, 1.0);
+                    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
                 }
             """
         }

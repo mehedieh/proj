@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="accent">#D71921</color>
+    <color name="accent">#FFD23F</color>
+    <color name="needle">#FF3B30</color>
+    <color name="auto_green">#4ADE80</color>
     <color name="text_dim">#8CFFFFFF</color>
 </resources>

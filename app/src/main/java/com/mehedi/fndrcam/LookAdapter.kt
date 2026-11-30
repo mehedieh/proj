@@ -12,11 +12,13 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
 /**
- * Film strip of looks: an "import .cube" card first, then every look with a live preview of the
- * current scene graded through it. Long-press an imported look to remove it.
+ * Recipe strip: an "import .cube" card first, then every recipe as a card with a live preview of
+ * the current scene and a coloured name label. Tap a card to use it, tap the selected card again
+ * to edit it, long-press an imported LUT to remove it.
  */
 class LookAdapter(
     private val onPick: (Look) -> Unit,
+    private val onEdit: (Look) -> Unit,
     private val onImport: () -> Unit,
     private val onLongPress: (Look) -> Unit
 ) : RecyclerView.Adapter<LookAdapter.Holder>() {
@@ -31,6 +33,7 @@ class LookAdapter(
         val plus: View = v.findViewById(R.id.plus)
         val dot: View = v.findViewById(R.id.customDot)
         val name: TextView = v.findViewById(R.id.name)
+        val selection: View = v.findViewById(R.id.selection)
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -62,17 +65,21 @@ class LookAdapter(
 
     override fun getItemCount() = looks.size + 1
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
-        Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_look, parent, false))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_look, parent, false)
+        v.clipToOutline = true // round the thumbnail and label with the card
+        return Holder(v)
+    }
 
     override fun onBindViewHolder(h: Holder, position: Int) {
         if (position == 0) {
             h.thumb.setImageDrawable(null)
             h.plus.visibility = View.VISIBLE
             h.dot.visibility = View.GONE
-            h.name.text = "IMPORT"
-            h.name.setTextColor(Color.argb(180, 255, 255, 255))
-            h.card.setBackgroundResource(R.drawable.glass_card)
+            h.selection.visibility = View.GONE
+            h.name.text = "+ LUT"
+            h.name.setBackgroundColor(Color.parseColor("#2A2A2A"))
+            h.name.setTextColor(Color.argb(200, 255, 255, 255))
             h.card.setOnClickListener { onImport() }
             h.card.setOnLongClickListener(null)
             h.card.contentDescription = "Import a .cube LUT"
@@ -82,14 +89,15 @@ class LookAdapter(
         val sel = look.id == selectedId
         h.plus.visibility = View.GONE
         h.dot.visibility = if (look.custom) View.VISIBLE else View.GONE
+        h.selection.visibility = if (sel) View.VISIBLE else View.GONE
         h.thumb.setImageBitmap(thumbs[look.id])
         h.name.text = look.short
-        h.name.setTextColor(if (sel) Color.parseColor("#D71921") else Color.WHITE)
-        h.card.setBackgroundResource(if (sel) R.drawable.glass_card_active else R.drawable.glass_card)
+        h.name.setBackgroundColor(look.color)
+        h.name.setTextColor(Color.WHITE)
         h.card.contentDescription = look.name
         h.card.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            onPick(look)
+            if (look.id == selectedId) onEdit(look) else onPick(look)
         }
         h.card.setOnLongClickListener {
             if (look.custom) { onLongPress(look); true } else false

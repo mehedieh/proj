@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 
 /**
  * Horizontal ruler dial (like a lens ring seen edge-on): drag or fling, it snaps to detents with
- * a haptic tick per step. A dot-matrix readout of the current value sits above the ticks.
+ * a haptic tick per step. An optional readout of the current value sits above the ticks.
  */
 class RulerDial @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
@@ -60,20 +60,30 @@ class RulerDial @JvmOverloads constructor(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val minFling = ViewConfiguration.get(context).scaledMinimumFlingVelocity
 
-    private val accent = Color.parseColor("#D71921")
+    /** Needle / readout colour. */
+    var accent: Int = Color.parseColor("#FFD23F")
+        set(value) { field = value; needle.color = value; invalidate() }
+    /** Value readout above the ticks. */
+    var showReadout = true
+        set(value) { field = value; invalidate() }
+    /** Labels under major ticks. */
+    var showLabels = true
+        set(value) { field = value; invalidate() }
+
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; strokeWidth = 1.2f * density; strokeCap = Paint.Cap.ROUND
+        color = Color.WHITE; strokeWidth = 1.3f * density; strokeCap = Paint.Cap.ROUND
     }
     private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = accent; strokeWidth = 2f * density; strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#FFD23F"); strokeWidth = 2.2f * density; strokeCap = Paint.Cap.ROUND
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE; textSize = 9f * density; textAlign = Paint.Align.CENTER
-        typeface = Typeface.MONOSPACE; letterSpacing = 0.05f
+        typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL); letterSpacing = 0.06f
     }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val ghostPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(22, 255, 255, 255) }
-    private val pitch = 2.6f * density
+    private val readoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; textSize = 15f * density; textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); letterSpacing = 0.08f
+    }
 
     fun setItems(count: Int, index: Int, labelOf: (Int) -> String, majorOf: (Int) -> String?) {
         this.count = count.coerceAtLeast(1)
@@ -211,34 +221,37 @@ class RulerDial @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         val cx = w / 2f
-        val readoutH = DotFont.ROWS * pitch
-        val top = readoutH + 10f * density
-        val tickBase = h - 14f * density
+        val labelsH = if (showLabels) 13f * density else 2f * density
+        val tickBase = h - labelsH
+        val top = if (showReadout) 24f * density else 4f * density
 
-        // readout
-        val text = readoutOverride ?: labelOf(index)
-        val tw = DotFont.width(text, pitch)
-        dotPaint.color = if (dimmed) Color.argb(170, 255, 255, 255) else Color.WHITE
-        DotFont.draw(canvas, text, cx - tw / 2f, 2f * density, pitch, dotPaint, ghostPaint)
+        if (showReadout) {
+            val text = readoutOverride ?: labelOf(index)
+            readoutPaint.color = if (dimmed) Color.argb(150, 255, 255, 255) else accent
+            canvas.drawText(text, cx, 17f * density, readoutPaint)
+        }
 
         // ticks, fading out towards the edges
         val first = ((offset - cx) / spacing).toInt() - 1
         val last = ((offset + cx) / spacing).toInt() + 1
+        val maxLen = (tickBase - top) * 0.75f
         for (i in first..last) {
             if (i < 0 || i >= count) continue
             val x = cx + i * spacing - offset
             val d = abs(x - cx) / cx
             val fade = (1f - d * d).coerceIn(0f, 1f)
             val major = majorOf(i)
-            val len = if (major != null) 14f * density else 7f * density
-            tickPaint.alpha = ((if (dimmed) 90 else 200) * fade).toInt()
+            val len = if (major != null) maxLen else maxLen * 0.5f
+            tickPaint.alpha = ((if (dimmed) 80 else 190) * fade).toInt()
             canvas.drawLine(x, tickBase - len, x, tickBase, tickPaint)
-            if (major != null && major.isNotEmpty()) {
+            if (showLabels && major != null && major.isNotEmpty()) {
                 labelPaint.alpha = ((if (dimmed) 90 else 170) * fade).toInt()
                 canvas.drawText(major, x, h - 2f * density, labelPaint)
             }
         }
-        // centre needle
-        canvas.drawLine(cx, top, cx, tickBase + 2f * density, needle)
+        // centre needle with a small marker on top
+        needle.alpha = if (dimmed) 150 else 255
+        canvas.drawLine(cx, top, cx, tickBase + 1f * density, needle)
+        canvas.drawCircle(cx, top, 2.6f * density, needle)
     }
 }

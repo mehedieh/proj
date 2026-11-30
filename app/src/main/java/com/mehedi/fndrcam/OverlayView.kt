@@ -37,6 +37,9 @@ class OverlayView @JvmOverloads constructor(
         set(value) { field = value; invalidate() }
     var levelOn = true
         set(value) { field = value; invalidate() }
+    /** Print border preview (same drawing as the saved photo). */
+    var border = Borders.NONE
+        set(value) { field = value; invalidate() }
 
     private var levelDeg = 0f
     private var focusX = -1f
@@ -46,7 +49,7 @@ class OverlayView @JvmOverloads constructor(
     private var focusLocked = false
     private var focusAnim: ValueAnimator? = null
 
-    private val accent = Color.parseColor("#D71921")
+    private val accent = Color.parseColor("#FFD23F")
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(80, 255, 255, 255); strokeWidth = dp(0.8f)
     }
@@ -159,8 +162,10 @@ class OverlayView @JvmOverloads constructor(
             }
         }
 
+        Borders.draw(canvas, frame.left, frame.top, frame.width(), frame.height(), border)
+
         // rounded corners of the frame
-        val rad = dp(22f)
+        val rad = dp(18f)
         corners.reset()
         corners.fillType = Path.FillType.EVEN_ODD
         corners.addRect(frame, Path.Direction.CW)

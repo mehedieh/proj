@@ -70,8 +70,9 @@ object PhotoProcessor {
      */
     fun render(
         jpeg: ByteArray, rotation: Int, aspectLong: Int, aspectShort: Int,
-        lut: LutTable?, strength: Float = 1f
+        lut: LutTable?, fx: FxParams = FxParams()
     ): Bitmap {
+        val strength = fx.intensity
         @Suppress("DEPRECATION")
         val dec = BitmapRegionDecoder.newInstance(jpeg, 0, jpeg.size, false)
             ?: throw IllegalStateException("Could not read camera image")
@@ -99,6 +100,26 @@ object PhotoProcessor {
             val out = Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888)
 
             val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+
+            // blur / bloom / halation read a small blurred copy of the graded frame
+            val map = if (fx.needsBlurMap()) {
+                var sample = 1
+                while (minOf(cw, ch) / (sample * 2) >= 600) sample *= 2
+                val so = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888; inSampleSize = sample
+                }
+                val small = dec.decodeRegion(Rect(cx0, cy0, cx0 + cw, cy0 + ch), so)
+                val mw = small.width
+                val mh = small.height
+                val mp = IntArray(mw * mh)
+                small.getPixels(mp, 0, mw, 0, 0, mw, mh)
+                small.recycle()
+                lut?.apply(mp, mp.size, strength)
+                Effects.buildBlurMap(mp, mw, mh)
+            } else null
+            val rnd = java.util.Random()
+            val seedX = rnd.nextFloat() * Effects.NOISE_SIZE
+            val seedY = rnd.nextFloat() * Effects.NOISE_SIZE
             val px = IntArray(cw * STRIP)
             val tmp = if (rot != 0) IntArray(cw * STRIP) else null
 
@@ -110,6 +131,7 @@ object PhotoProcessor {
                 region.recycle()
                 val n = cw * h
                 lut?.apply(px, n, strength)
+                Effects.apply(px, cw, h, y0, cw, ch, map, fx, seedX, seedY)
                 when (rot) {
                     0 -> out.setPixels(px, 0, cw, 0, y0, cw, h)
                     180 -> {
@@ -137,6 +159,9 @@ object PhotoProcessor {
                     }
                 }
                 y0 += h
+            }
+            if (fx.border != Borders.NONE) {
+                Borders.draw(android.graphics.Canvas(out), 0f, 0f, dw.toFloat(), dh.toFloat(), fx.border)
             }
             return out
         } finally {
