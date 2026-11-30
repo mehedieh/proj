@@ -12,8 +12,10 @@ import java.util.concurrent.Executors
  */
 class LutTable private constructor(private val data: ByteArray) {
 
-    fun apply(px: IntArray, count: Int) {
+    fun apply(px: IntArray, count: Int, strength: Float = 1f) {
         if (count <= 0) return
+        val s256 = (strength.coerceIn(0f, 1f) * 256f + 0.5f).toInt().coerceIn(0, 256)
+        if (s256 == 0) return
         val parts = THREADS
         val chunk = (count + parts - 1) / parts
         val tasks = ArrayList<Callable<Unit>>(parts)
@@ -21,16 +23,17 @@ class LutTable private constructor(private val data: ByteArray) {
             val start = t * chunk
             val end = minOf(count, start + chunk)
             if (start >= end) break
-            tasks.add(Callable { applyRange(px, start, end) })
+            tasks.add(Callable { applyRange(px, start, end, s256) })
         }
         pool.invokeAll(tasks)
     }
 
-    private fun applyRange(px: IntArray, start: Int, end: Int) {
+    private fun applyRange(px: IntArray, start: Int, end: Int, s256: Int) {
         val d = data
         val dr = 3
         val dg = N * 3
         val db = N * N * 3
+        val inv = 256 - s256
         for (i in start until end) {
             val c = px[i]
             val r = (c shr 16) and 255
@@ -40,9 +43,14 @@ class LutTable private constructor(private val data: ByteArray) {
             val fr = FR[r]
             val fg = FR[g]
             val fb = FR[b]
-            val outR = tri(d, base, dr, dg, db, fr, fg, fb)
-            val outG = tri(d, base + 1, dr, dg, db, fr, fg, fb)
-            val outB = tri(d, base + 2, dr, dg, db, fr, fg, fb)
+            var outR = tri(d, base, dr, dg, db, fr, fg, fb)
+            var outG = tri(d, base + 1, dr, dg, db, fr, fg, fb)
+            var outB = tri(d, base + 2, dr, dg, db, fr, fg, fb)
+            if (s256 < 256) {
+                outR = (r * inv + outR * s256 + 128) shr 8
+                outG = (g * inv + outG * s256 + 128) shr 8
+                outB = (b * inv + outB * s256 + 128) shr 8
+            }
             px[i] = (c and -0x1000000) or (outR shl 16) or (outG shl 8) or outB
         }
     }

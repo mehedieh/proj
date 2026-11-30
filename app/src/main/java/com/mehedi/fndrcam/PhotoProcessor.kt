@@ -68,7 +68,7 @@ object PhotoProcessor {
      * @param rotation clockwise degrees needed to make the decoded pixels upright
      * @param aspectLong/aspectShort target shape, e.g. 4:3, applied to the long/short sides
      */
-    fun render(jpeg: ByteArray, rotation: Int, aspectLong: Int, aspectShort: Int, lut: LutTable?): Bitmap {
+    fun render(jpeg: ByteArray, rotation: Int, aspectLong: Int, aspectShort: Int, lut: LutTable?, lutStrength: Float = 1f): Bitmap {
         @Suppress("DEPRECATION")
         val dec = BitmapRegionDecoder.newInstance(jpeg, 0, jpeg.size, false)
             ?: throw IllegalStateException("Could not read camera image")
@@ -106,7 +106,7 @@ object PhotoProcessor {
                 region.getPixels(px, 0, cw, 0, 0, cw, h)
                 region.recycle()
                 val n = cw * h
-                lut?.apply(px, n)
+                lut?.apply(px, n, lutStrength)
                 when (rot) {
                     0 -> out.setPixels(px, 0, cw, 0, y0, cw, h)
                     180 -> {

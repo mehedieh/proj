@@ -79,7 +79,8 @@ class CameraGLView @JvmOverloads constructor(
         val lutAsset: String?,
         val aspectLong: Int,
         val aspectShort: Int,
-        val lensLabel: String
+        val lensLabel: String,
+        val lutStrength: Float = 1f
     )
 
     private val renderer = LutRenderer(context)
@@ -102,6 +103,7 @@ class CameraGLView @JvmOverloads constructor(
     }
 
     fun setFilterIndex(i: Int) = queueEvent { renderer.filterIndex = i }
+    fun setLutStrength(s: Float) = queueEvent { renderer.lutStrength = s.coerceIn(0f, 1f) }
     /** Portrait viewfinder shape: short side x long side (e.g. 3 x 4). */
     fun setAspect(shortSide: Int, longSide: Int) = queueEvent { renderer.setAspect(shortSide, longSide) }
     fun setEvSteps(steps: Int) = queueEvent { renderer.setEv(steps) }
@@ -140,6 +142,7 @@ class CameraGLView @JvmOverloads constructor(
         private val lutAssets = Looks.assets.filterNotNull()
         private val lutTexIds = IntArray(lutAssets.size)
         @Volatile var filterIndex = Looks.DEFAULT
+        @Volatile var lutStrength = 1f
 
         private var program = 0
         private var aPosition = 0
@@ -150,6 +153,7 @@ class CameraGLView @JvmOverloads constructor(
         private var uCameraTex = 0
         private var uLutTex = 0
         private var uUseLut = 0
+        private var uLutStrength = 0
 
         private var surfaceW = 0
         private var surfaceH = 0
@@ -243,6 +247,7 @@ class CameraGLView @JvmOverloads constructor(
             uCameraTex = GLES20.glGetUniformLocation(program, "uCameraTex")
             uLutTex = GLES20.glGetUniformLocation(program, "uLutTex")
             uUseLut = GLES20.glGetUniformLocation(program, "uUseLut")
+            uLutStrength = GLES20.glGetUniformLocation(program, "uLutStrength")
 
             val tex = IntArray(1)
             GLES20.glGenTextures(1, tex, 0)
@@ -323,6 +328,7 @@ class CameraGLView @JvmOverloads constructor(
                 GLES20.glUniform1i(uLutTex, 1)
             }
             GLES20.glUniform1f(uUseLut, if (useLut) 1f else 0f)
+            GLES20.glUniform1f(uLutStrength, lutStrength)
             GLES20.glUniformMatrix4fv(uStMatrix, 1, false, stMatrix, 0)
             val rad = Math.toRadians(rotationDeg.toDouble())
             val c = cos(rad).toFloat()
@@ -827,7 +833,7 @@ class CameraGLView @JvmOverloads constructor(
                 try {
                     val lut = spec.lutAsset?.let { LutTable.load(context, it) }
                     val bmp = PhotoProcessor.render(
-                        bytes, PhotoProcessor.exifRotation(bytes), spec.aspectLong, spec.aspectShort, lut
+                        bytes, PhotoProcessor.exifRotation(bytes), spec.aspectLong, spec.aspectShort, lut, spec.lutStrength
                     )
                     val focal = r.get(CaptureResult.LENS_FOCAL_LENGTH)
                     val meta = PhotoProcessor.Meta(
@@ -998,6 +1004,7 @@ class CameraGLView @JvmOverloads constructor(
                 uniform samplerExternalOES uCameraTex;
                 uniform sampler2D uLutTex;
                 uniform float uUseLut;
+                uniform float uLutStrength;
                 vec4 applyLut(vec4 color) {
                     float blueColor = color.b * 63.0;
                     vec2 quad1;
@@ -1019,7 +1026,8 @@ class CameraGLView @JvmOverloads constructor(
                 }
                 void main() {
                     vec4 cam = texture2D(uCameraTex, vTexCoord);
-                    gl_FragColor = (uUseLut > 0.5) ? applyLut(cam) : cam;
+                    vec4 graded = (uUseLut > 0.5) ? applyLut(cam) : cam;
+                    gl_FragColor = mix(cam, graded, uLutStrength);
                 }
             """
         }

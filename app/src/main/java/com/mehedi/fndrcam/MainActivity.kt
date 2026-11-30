@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.OrientationEventListener
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,6 +62,8 @@ class MainActivity : AppCompatActivity() {
     private val timers = listOf(0, 3, 10)
     private var timerIdx = 0
     private var gridOn = false
+    private var adjustOpen = false
+    private var lutStrength = 1.0f
 
     private var busy = false
     private var counting = false
@@ -100,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         applyFilter()
         updateModeUi()
         updateChips()
+        setupZoomAndAdjustDrawer()
 
         // ---- top row ----
         b.aspectBadge.setOnClickListener { aspectIdx = (aspectIdx + 1) % aspects.size; applyAspect() }
@@ -117,6 +121,7 @@ class MainActivity : AppCompatActivity() {
             lensIdx = (lensIdx + 1) % lensLabels.size
             b.lensValue.text = lensLabels[lensIdx]
             zoom = 1f
+            updateZoomUi()
             b.overlay.hideFocus()
             b.cameraView.setLens(lensIdx)
         }
@@ -180,7 +185,7 @@ class MainActivity : AppCompatActivity() {
                 return false
             }
         })
-        b.brand.setOnClickListener { openAbout() }
+        b.brandPill.setOnClickListener { openAbout() }
 
         // ---- device orientation: upright photos when shooting landscape + level ----
         orientationListener = object : OrientationEventListener(this) {
@@ -259,6 +264,7 @@ class MainActivity : AppCompatActivity() {
             b.cameraView.setManual(false)
         }
         evSteps = evSteps.coerceIn(c.evMin, c.evMax)
+        syncZoomAndEvControls()
         updateEvLabel()
         updateModeUi()
         updateChips()
@@ -313,7 +319,8 @@ class MainActivity : AppCompatActivity() {
             lutAsset = Looks.assets[filterIndex],
             aspectLong = long,
             aspectShort = short,
-            lensLabel = lensLabels.getOrElse(lensIdx) { "MAIN" }
+            lensLabel = lensLabels.getOrElse(lensIdx) { "MAIN" },
+            lutStrength = lutStrength
         )
         b.cameraView.takePicture(spec) { uri, err ->
             runOnUiThread {
@@ -346,6 +353,7 @@ class MainActivity : AppCompatActivity() {
         }
         zoom = z.coerceIn(c.zoomMin, hi)
         b.cameraView.setZoom(zoom)
+        updateZoomUi()
         b.zoomLabel.text = String.format(Locale.US, "%.1f×", zoom)
         b.zoomLabel.animate().cancel()
         b.zoomLabel.alpha = 1f
@@ -403,11 +411,100 @@ class MainActivity : AppCompatActivity() {
         val t = timers[timerIdx]
         setChip(b.timerChip, if (t == 0) "TIMER OFF" else "TIMER ${t}S", t > 0)
         setChip(b.gridChip, "GRID", gridOn)
+        setChip(b.adjChip, "ADJ", adjustOpen)
     }
 
     private fun setChip(v: TextView, text: String, active: Boolean) {
         v.text = text
-        v.setTextColor(if (active) 0xFFC6F432.toInt() else 0xFFFFFFFF.toInt())
+        v.setBackgroundResource(if (active) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
+        v.setTextColor(if (active) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+    }
+
+    private fun setupZoomAndAdjustDrawer() {
+        val zoomPresets = listOf(
+            b.zoom06 to 0.6f,
+            b.zoom1 to 1.0f,
+            b.zoom2 to 2.0f,
+            b.zoom5 to 5.0f
+        )
+        zoomPresets.forEach { (view, target) ->
+            view.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                setZoom(target)
+            }
+        }
+
+        b.adjChip.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            adjustOpen = !adjustOpen
+            b.adjustDrawer.visibility = if (adjustOpen) View.VISIBLE else View.GONE
+            setChip(b.adjChip, "ADJ", adjustOpen)
+        }
+
+        b.seekZoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val c = caps ?: return
+                val hi = max(c.zoomMin, c.zoomMax)
+                val target = c.zoomMin + (progress / 1000f) * (hi - c.zoomMin)
+                setZoom(target)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        b.seekEv.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val c = caps ?: return
+                if (modes[modeIdx] == "M") { manualHint(); return }
+                evSteps = (c.evMin + progress).coerceIn(c.evMin, c.evMax)
+                b.cameraView.setEvSteps(evSteps)
+                updateEvLabel()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        b.seekLutStrength.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                lutStrength = progress / 100f
+                b.tvLutVal.text = "${progress}%"
+                b.cameraView.setLutStrength(lutStrength)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+    }
+
+    private fun syncZoomAndEvControls() {
+        val c = caps ?: return
+        val hi = max(c.zoomMin, c.zoomMax)
+        val zoomSupported = hi > c.zoomMin + 0.01f
+        b.zoomBar.visibility = if (zoomSupported) View.VISIBLE else View.GONE
+        b.zoom06.visibility = if (c.zoomMin <= 0.7f) View.VISIBLE else View.GONE
+        b.zoom2.visibility = if (hi >= 2.0f) View.VISIBLE else View.GONE
+        b.zoom5.visibility = if (hi >= 5.0f) View.VISIBLE else View.GONE
+
+        b.seekEv.max = (c.evMax - c.evMin).coerceAtLeast(1)
+        b.seekEv.progress = (evSteps - c.evMin).coerceIn(0, b.seekEv.max)
+        updateZoomUi()
+    }
+
+    private fun updateZoomUi() {
+        val c = caps ?: return
+        val hi = max(c.zoomMin, c.zoomMax)
+        val norm = if (hi > c.zoomMin) ((zoom - c.zoomMin) / (hi - c.zoomMin)) else 0f
+        b.seekZoom.progress = (norm * 1000).roundToInt().coerceIn(0, 1000)
+        b.tvZoomVal.text = String.format(Locale.US, "%.1f×", zoom)
+
+        val presets = listOf(b.zoom06 to 0.6f, b.zoom1 to 1.0f, b.zoom2 to 2.0f, b.zoom5 to 5.0f)
+        presets.forEach { (tv, target) ->
+            val active = abs(zoom - target) < 0.15f
+            tv.setBackgroundResource(if (active) R.drawable.bg_glass_pill_active else 0)
+            tv.setTextColor(if (active) 0xFF000000.toInt() else 0xCCFFFFFF.toInt())
+        }
     }
 
     // ---------- exposure / look / aspect ----------
@@ -450,6 +547,10 @@ class MainActivity : AppCompatActivity() {
         val ev = evSteps * step
         b.evValue.text = if (evSteps == 0) "EV 0"
         else "EV " + (if (ev > 0) "+" else "") + String.format(Locale.US, "%.1f", ev)
+        caps?.let { c ->
+            val targetProgress = (evSteps - c.evMin).coerceIn(0, b.seekEv.max)
+            if (b.seekEv.progress != targetProgress) b.seekEv.progress = targetProgress
+        }
     }
 
     private fun updateModeUi() {
