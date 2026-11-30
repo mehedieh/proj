@@ -12,10 +12,10 @@ import java.util.concurrent.Executors
  */
 class LutTable private constructor(private val data: ByteArray) {
 
+    /** @param strength 0..1 blend between the original colour and the look. */
     fun apply(px: IntArray, count: Int, strength: Float = 1f) {
-        if (count <= 0) return
-        val s256 = (strength.coerceIn(0f, 1f) * 256f + 0.5f).toInt().coerceIn(0, 256)
-        if (s256 == 0) return
+        if (count <= 0 || strength <= 0.001f) return
+        val s256 = (strength.coerceIn(0f, 1f) * 256f + 0.5f).toInt()
         val parts = THREADS
         val chunk = (count + parts - 1) / parts
         val tasks = ArrayList<Callable<Unit>>(parts)
@@ -33,7 +33,6 @@ class LutTable private constructor(private val data: ByteArray) {
         val dr = 3
         val dg = N * 3
         val db = N * N * 3
-        val inv = 256 - s256
         for (i in start until end) {
             val c = px[i]
             val r = (c shr 16) and 255
@@ -47,9 +46,9 @@ class LutTable private constructor(private val data: ByteArray) {
             var outG = tri(d, base + 1, dr, dg, db, fr, fg, fb)
             var outB = tri(d, base + 2, dr, dg, db, fr, fg, fb)
             if (s256 < 256) {
-                outR = (r * inv + outR * s256 + 128) shr 8
-                outG = (g * inv + outG * s256 + 128) shr 8
-                outB = (b * inv + outB * s256 + 128) shr 8
+                outR = r + (((outR - r) * s256) shr 8)
+                outG = g + (((outG - g) * s256) shr 8)
+                outB = b + (((outB - b) * s256) shr 8)
             }
             px[i] = (c and -0x1000000) or (outR shl 16) or (outG shl 8) or outB
         }
@@ -95,9 +94,14 @@ class LutTable private constructor(private val data: ByteArray) {
             }
         }
 
-        fun load(context: Context, asset: String): LutTable = synchronized(cache) {
-            cache.getOrPut(asset) {
-                val bmp = context.assets.open(asset).use { BitmapFactory.decodeStream(it) }
+        fun evict(source: String) = synchronized(cache) { cache.remove(source) }
+
+        /** @param source a [Look.source]: "asset:<name>" or "file:<path>". */
+        fun load(context: Context, source: String): LutTable = synchronized(cache) {
+            cache.getOrPut(source) {
+                val bmp = LutLibrary.open(context, source).use { BitmapFactory.decodeStream(it) }
+                    ?: throw IllegalStateException("Could not read LUT")
+                require(bmp.width >= 512 && bmp.height >= 512) { "LUT image must be 512x512" }
                 val w = bmp.width
                 val h = bmp.height
                 val px = IntArray(w * h)

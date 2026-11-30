@@ -68,7 +68,10 @@ object PhotoProcessor {
      * @param rotation clockwise degrees needed to make the decoded pixels upright
      * @param aspectLong/aspectShort target shape, e.g. 4:3, applied to the long/short sides
      */
-    fun render(jpeg: ByteArray, rotation: Int, aspectLong: Int, aspectShort: Int, lut: LutTable?, lutStrength: Float = 1f): Bitmap {
+    fun render(
+        jpeg: ByteArray, rotation: Int, aspectLong: Int, aspectShort: Int,
+        lut: LutTable?, strength: Float = 1f
+    ): Bitmap {
         @Suppress("DEPRECATION")
         val dec = BitmapRegionDecoder.newInstance(jpeg, 0, jpeg.size, false)
             ?: throw IllegalStateException("Could not read camera image")
@@ -106,7 +109,7 @@ object PhotoProcessor {
                 region.getPixels(px, 0, cw, 0, 0, cw, h)
                 region.recycle()
                 val n = cw * h
-                lut?.apply(px, n, lutStrength)
+                lut?.apply(px, n, strength)
                 when (rot) {
                     0 -> out.setPixels(px, 0, cw, 0, y0, cw, h)
                     180 -> {
@@ -197,17 +200,40 @@ object PhotoProcessor {
         m.evBias?.let { ex.setAttribute(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, "${(it * 100).roundToInt()}/100") }
     }
 
+    /** RAW pixels copied out of the camera's buffer, so the reader can be reused at once. */
+    class RawData(val width: Int, val height: Int, val pixels: java.nio.ByteBuffer)
+
+    /** Copy a RAW_SENSOR image into a densely packed buffer (2 bytes per pixel, no row padding). */
+    fun copyRaw(image: Image): RawData {
+        val plane = image.planes[0]
+        val w = image.width
+        val h = image.height
+        val rowBytes = w * 2
+        val src = plane.buffer
+        val stride = plane.rowStride
+        val dst = java.nio.ByteBuffer.allocateDirect(rowBytes * h)
+        val row = ByteArray(rowBytes)
+        for (y in 0 until h) {
+            src.position(y * stride)
+            src.get(row, 0, rowBytes)
+            dst.put(row)
+        }
+        dst.rewind()
+        return RawData(w, h, dst)
+    }
+
     fun saveDng(
         ctx: Context, chars: CameraCharacteristics, result: CaptureResult,
-        image: Image, exifOrientation: Int, baseName: String
+        raw: RawData, exifOrientation: Int, baseName: String
     ): Uri? {
         val cr = ctx.contentResolver
         val uri = insertPending(ctx, "$baseName.dng", "image/x-adobe-dng") ?: return null
         return try {
             DngCreator(chars, result).use { dng ->
                 dng.setOrientation(exifOrientation)
-                cr.openOutputStream(uri)?.use { dng.writeImage(it, image) }
-                    ?: throw IllegalStateException("no output stream")
+                cr.openOutputStream(uri)?.use {
+                    dng.writeByteBuffer(it, android.util.Size(raw.width, raw.height), raw.pixels, 0)
+                } ?: throw IllegalStateException("no output stream")
             }
             publish(ctx, uri)
             uri

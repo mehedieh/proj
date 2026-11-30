@@ -2,8 +2,10 @@ package com.mehedi.fndrcam
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
@@ -15,10 +17,11 @@ import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.ColorSpaceTransform
 import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.RggbChannelVector
 import android.hardware.camera2.params.SessionConfiguration
-import android.media.Image
 import android.media.ImageReader
 import android.net.Uri
 import android.opengl.GLES11Ext
@@ -37,21 +40,25 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
-import kotlin.math.cos
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
  * Viewfinder + camera engine.
- *  - Live preview graded on the GPU through the selected look (LUT).
- *  - Real stills from an ImageReader at the chosen resolution (incl. max-resolution sensor
- *    mode for 50MP-class sensors), processed at full resolution with the same look.
- *  - Lens switching, EV / manual ISO+shutter, tap-to-focus, pinch zoom, torch, RAW (DNG).
+ *  - Live preview graded on the GPU through the selected look (built-in or imported .cube LUT),
+ *    with adjustable strength, focus peaking and zebra stripes.
+ *  - One zoom control across every back lens: picks the best lens for the zoom factor and
+ *    uses the camera's own zoom ratio in between (smooth on phones with a logical multi-camera).
+ *  - Exposure: auto + EV, ISO priority, shutter priority (software metering loop) or full manual.
+ *  - Manual white balance (Kelvin + tint), manual focus, AE/AF lock, flash (auto/on/torch).
+ *  - Stills are captured into a queue: the next photo can be taken while earlier ones develop.
  */
 class CameraGLView @JvmOverloads constructor(
     context: Context,
@@ -59,40 +66,56 @@ class CameraGLView @JvmOverloads constructor(
 ) : GLSurfaceView(context, attrs) {
 
     data class Caps(
+        val front: Boolean,
         val manualSupported: Boolean,
         val isoRange: Range<Int>?,
         val exposureRange: Range<Long>?,
         val evMin: Int,
         val evMax: Int,
         val evStep: Double,
-        val zoomMin: Float,
-        val zoomMax: Float,
         val flashAvailable: Boolean,
         val rawAvailable: Boolean,
-        val rawOn: Boolean
+        val rawOn: Boolean,
+        val wbManual: Boolean,
+        val focusManual: Boolean,
+        val minFocusDiopters: Float,
+        val hasFront: Boolean
     )
 
     data class Res(val label: String, val size: Size, val maxRes: Boolean)
 
+    data class ZoomInfo(val min: Float, val max: Float, val stops: List<Float>, val current: Float, val lensLabel: String)
+
+    /** Live values reported by the camera (what auto is actually doing). */
+    data class Meter(val iso: Int?, val exposureNs: Long?, val focusDiopters: Float?, val afState: Int?)
+
     data class CaptureSpec(
         val lookName: String,
-        val lutAsset: String?,
+        val lutSource: String?,
+        val lutStrength: Float,
         val aspectLong: Int,
-        val aspectShort: Int,
-        val lensLabel: String,
-        val lutStrength: Float = 1f
+        val aspectShort: Int
     )
 
-    private val renderer = LutRenderer(context)
+    enum class Flash { OFF, AUTO, ON, TORCH }
+
+    private val renderer = Engine(context)
 
     var onCaps: ((Caps) -> Unit)? = null
         set(value) { field = value; renderer.onCaps = value }
-    var onLenses: ((List<String>, Int) -> Unit)? = null
-        set(value) { field = value; renderer.onLenses = value }
     var onResolutions: ((List<Res>, Int) -> Unit)? = null
         set(value) { field = value; renderer.onResolutions = value }
+    var onZoom: ((ZoomInfo) -> Unit)? = null
+        set(value) { field = value; renderer.onZoom = value }
     var onCameraError: ((String) -> Unit)? = null
         set(value) { field = value; renderer.onCameraError = value }
+    var onMeter: ((Meter) -> Unit)? = null
+        set(value) { field = value; renderer.onMeter = value }
+    /** 64-bin luma histogram of the graded preview, and the light-meter offset in EV. */
+    var onHistogram: ((IntArray, Float) -> Unit)? = null
+        set(value) { field = value; renderer.onHistogram = value }
+    var onThumb: ((Bitmap) -> Unit)? = null
+        set(value) { field = value; renderer.onThumb = value }
 
     init {
         setEGLContextClientVersion(2)
@@ -102,36 +125,48 @@ class CameraGLView @JvmOverloads constructor(
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
-    fun setFilterIndex(i: Int) = queueEvent { renderer.filterIndex = i }
-    fun setLutStrength(s: Float) = queueEvent { renderer.lutStrength = s.coerceIn(0f, 1f) }
+    fun setLook(source: String?, strength: Float) = queueEvent { renderer.lookSource = source; renderer.lookStrength = strength }
+    fun setLookStrength(strength: Float) = queueEvent { renderer.lookStrength = strength }
+    fun forgetLut(source: String) = queueEvent { renderer.forgetLut(source) }
     /** Portrait viewfinder shape: short side x long side (e.g. 3 x 4). */
     fun setAspect(shortSide: Int, longSide: Int) = queueEvent { renderer.setAspect(shortSide, longSide) }
     fun setEvSteps(steps: Int) = queueEvent { renderer.setEv(steps) }
-    fun setManual(manual: Boolean) = queueEvent { renderer.setManual(manual) }
-    fun setIso(iso: Int) = queueEvent { renderer.setIso(iso) }
-    fun setExposure(ns: Long) = queueEvent { renderer.setExposure(ns) }
-    fun setLens(index: Int) = queueEvent { renderer.selectLens(index) }
+    /** null = auto. */
+    fun setIsoManual(iso: Int?) = queueEvent { renderer.setIsoManual(iso) }
+    /** null = auto. */
+    fun setShutterManual(ns: Long?) = queueEvent { renderer.setShutterManual(ns) }
+    /** kelvin null = auto white balance. */
+    fun setWhiteBalance(kelvin: Int?, tint: Int) = queueEvent { renderer.setWb(kelvin, tint) }
+    /** pos: 0 = infinity .. 1 = closest; null = autofocus. */
+    fun setManualFocus(pos: Float?) = queueEvent { renderer.setManualFocus(pos) }
+    fun setZoomFactor(f: Float, settle: Boolean) = queueEvent { renderer.setZoomFactor(f, settle) }
+    fun setFront(front: Boolean) = queueEvent { renderer.setFront(front) }
     fun setResolution(index: Int) = queueEvent { renderer.selectResolution(index) }
     fun setRaw(on: Boolean) = queueEvent { renderer.setRaw(on) }
-    fun setTorch(on: Boolean) = queueEvent { renderer.setTorch(on) }
-    fun setZoom(z: Float) = queueEvent { renderer.setZoom(z) }
+    fun setFlash(mode: Flash) = queueEvent { renderer.setFlash(mode) }
+    fun setPeaking(on: Boolean) = queueEvent { renderer.peaking = on }
+    fun setZebra(on: Boolean) = queueEvent { renderer.zebra = on }
     fun setDeviceOrientation(deg: Int) = queueEvent { renderer.deviceOrientation = deg }
     /** u, v: tap position normalised to the visible frame (0..1, origin top-left). */
-    fun focusAt(u: Float, v: Float) = queueEvent { renderer.focusAt(u, v) }
+    fun focusAt(u: Float, v: Float, lock: Boolean) = queueEvent { renderer.focusAt(u, v, lock) }
     fun resetFocus() = queueEvent { renderer.resetFocus() }
-    fun takePicture(spec: CaptureSpec, cb: (Uri?, String?) -> Unit) =
-        queueEvent { renderer.takePicture(spec, cb) }
+    /** Grabs a small ungraded frame of the viewfinder (for look previews), delivered via onThumb. */
+    fun requestThumb() = queueEvent { renderer.thumbRequested = true }
+    fun takePicture(spec: CaptureSpec, onCaptured: () -> Unit, onSaved: (Uri?, String?) -> Unit) =
+        queueEvent { renderer.takePicture(spec, onCaptured, onSaved) }
 
     fun onPauseView() { renderer.closeCamera(); onPause() }
     fun onResumeView() { onResume() }
 
-    private class LutRenderer(val context: Context) : Renderer,
-        SurfaceTexture.OnFrameAvailableListener {
+    private class Engine(val context: Context) : Renderer, SurfaceTexture.OnFrameAvailableListener {
 
         var onCaps: ((Caps) -> Unit)? = null
-        var onLenses: ((List<String>, Int) -> Unit)? = null
         var onResolutions: ((List<Res>, Int) -> Unit)? = null
+        var onZoom: ((ZoomInfo) -> Unit)? = null
         var onCameraError: ((String) -> Unit)? = null
+        var onMeter: ((Meter) -> Unit)? = null
+        var onHistogram: ((IntArray, Float) -> Unit)? = null
+        var onThumb: ((Bitmap) -> Unit)? = null
 
         // ---------- GL ----------
         private var cameraTexId = 0
@@ -139,21 +174,25 @@ class CameraGLView @JvmOverloads constructor(
         private val stMatrix = FloatArray(16)
         @Volatile private var frameAvailable = false
 
-        private val lutAssets = Looks.assets.filterNotNull()
-        private val lutTexIds = IntArray(lutAssets.size)
-        @Volatile var filterIndex = Looks.DEFAULT
-        @Volatile var lutStrength = 1f
+        private val lutTex = HashMap<String, Int>()
+        @Volatile var lookSource: String? = "asset:natural_lut.png"
+        @Volatile var lookStrength = 1f
+        @Volatile var peaking = false
+        @Volatile var zebra = false
+        @Volatile var thumbRequested = false
 
         private var program = 0
         private var aPosition = 0
         private var aTexCoord = 0
         private var uStMatrix = 0
-        private var uRot = 0
         private var uScale = 0
         private var uCameraTex = 0
         private var uLutTex = 0
         private var uUseLut = 0
-        private var uLutStrength = 0
+        private var uLutMix = 0
+        private var uPeak = 0
+        private var uZebra = 0
+        private var uTexel = 0
 
         private var surfaceW = 0
         private var surfaceH = 0
@@ -163,42 +202,55 @@ class CameraGLView @JvmOverloads constructor(
         private var cropY = 0
         private var cropW = 0
         private var cropH = 0
-        // Extra rotation on top of the camera texture's own transform. Camera2 already rotates
-        // the preview upright for a phone in its natural (portrait) orientation, so this is 0.
-        private var rotationDeg = 0
         private var scaleX = 1f
         private var scaleY = 1f
 
         private val quadVertices = floatBuf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
         private val quadTex = floatBuf(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
 
+        // metering read-back (small graded copy of the frame)
+        private val meterSize = 64
+        private val meterBuf: ByteBuffer = ByteBuffer.allocateDirect(64 * 64 * 4).order(ByteOrder.nativeOrder())
+        private val hist = IntArray(64)
+        private var frameNo = 0L
+
         // ---------- camera ----------
         private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         private var chars: CameraCharacteristics? = null
-        private var cameraDevice: CameraDevice? = null
-        private var session: CameraCaptureSession? = null
-        private var previewSurface: Surface? = null
-        private var jpegReader: ImageReader? = null
-        private var rawReader: ImageReader? = null
+        @Volatile private var cameraDevice: CameraDevice? = null
+        @Volatile private var session: CameraCaptureSession? = null
+        @Volatile private var previewSurface: Surface? = null
+        @Volatile private var jpegReader: ImageReader? = null
+        @Volatile private var rawReader: ImageReader? = null
         private var bgThread: HandlerThread? = null
-        private var bgHandler: Handler? = null
+        @Volatile private var bgHandler: Handler? = null
         private val processor = Executors.newSingleThreadExecutor()
         private var previewSize = Size(1440, 1080)
         private var sensorOrientation = 90
         private var activeArray: Rect? = null
 
-        private val lenses = mutableListOf<Pair<String, String>>()
+        private class Lens(val id: String, val equiv: Int, val zrLo: Float, val zrHi: Float, val ratioApi: Boolean) {
+            var factor = 1f
+            val label: String get() = if (equiv > 0) "${equiv}MM" else "MAIN"
+        }
+        private val backLenses = mutableListOf<Lens>()
+        private val frontLenses = mutableListOf<Lens>()
+        private var defaultBack = 0
+        @Volatile private var front = false
         private var lensIndex = 0
+        private var pendingRatio: Float? = null
         private var resOptions: List<Res> = emptyList()
         private var resIndex = -1
-        private var retriedConfig = false
+        private var configLevel = 0   // 0 normal, 1 no RAW + default size, 2 safe mode (small streams)
+        private var openRetries = 0
 
         // ---------- controls ----------
         @Volatile private var evSteps = 0
         private var evStepSize = 0.5
-        @Volatile private var manual = false
-        @Volatile private var isoValue = 100
-        @Volatile private var exposureNs = 10_000_000L
+        @Volatile private var isoManual: Int? = null
+        @Volatile private var shutterManual: Long? = null
+        @Volatile private var curIso = 100
+        @Volatile private var curExp = 10_000_000L
         private var isoRange: Range<Int>? = null
         private var exposureRange: Range<Long>? = null
         private var manualSupported = false
@@ -206,35 +258,194 @@ class CameraGLView @JvmOverloads constructor(
         private var zoomMin = 1f
         private var zoomMax = 1f
         private var zoomRatioSupported = false
-        @Volatile private var torch = false
+        @Volatile private var flash = Flash.OFF
         private var flashAvailable = false
+        private var aeModes = IntArray(0)
         @Volatile private var rawWanted = false
         private var rawAvailable = false
         @Volatile private var focusRegion: MeteringRectangle? = null
+        @Volatile private var aeLock = false
         private var afModes = IntArray(0)
         private var maxAfRegions = 0
         private var maxAeRegions = 0
+        @Volatile private var wbKelvin: Int? = null
+        @Volatile private var wbTint = 0
+        private var awbModes = IntArray(0)
+        private var wbManualOk = false
+        @Volatile private var focusPos: Float? = null
+        private var minFocus = 0f
         @Volatile var deviceOrientation = 0
 
-        @Volatile private var job: Job? = null
+        // last values metered by the camera's own auto exposure / white balance
+        @Volatile private var meterIso = 0
+        @Volatile private var meterExp = 0L
+        @Volatile private var awbTransform: ColorSpaceTransform? = null
+        @Volatile private var lastMeterPost = 0L
 
-        // ---------- simple setters ----------
+        // ---------- capture queue ----------
+        @Volatile private var capturing: Shot? = null
+        private val developing = AtomicInteger(0)
+        @Volatile private var precapShot: Shot? = null
+        @Volatile private var precapState = 0
+        @Volatile private var precapFrames = 0
+        private val precapTimeout = Runnable { finishPrecapture() }
+
+        private fun manualActive() = manualSupported && (isoManual != null || shutterManual != null)
+        private fun lenses(): List<Lens> = if (front && frontLenses.isNotEmpty()) frontLenses else backLenses
+        private fun curLens(): Lens? = lenses().getOrNull(lensIndex)
+        private fun maxResNow() = resOptions.getOrNull(resIndex)?.maxRes == true
+
+        // ---------- setters ----------
         fun setAspect(shortSide: Int, longSide: Int) {
             aspectShort = shortSide; aspectLong = longSide; recomputeCrop()
         }
         fun setEv(s: Int) { evSteps = s; applyRepeating() }
-        fun setManual(m: Boolean) { manual = m; applyRepeating() }
-        fun setIso(v: Int) { isoValue = v; if (manual) applyRepeating() }
-        fun setExposure(ns: Long) { exposureNs = ns; if (manual) applyRepeating() }
-        fun setTorch(on: Boolean) { torch = on; applyRepeating() }
-        fun setZoom(z: Float) {
-            val maxRes = resOptions.getOrNull(resIndex)?.maxRes == true
-            zoom = if (maxRes) 1f else z.coerceIn(zoomMin, zoomMax)
+
+        fun setIsoManual(iso: Int?) {
+            val wasManual = manualActive()
+            isoManual = iso
+            if (iso != null) curIso = clampIso(iso)
+            if (!wasManual && manualActive()) seedFromMeter()
+            if (manualActive() && shutterManual == null && iso != null) {
+                // ISO priority: keep the same overall exposure while the loop settles
+                val p = exposureProduct()
+                if (p > 0) curExp = clampExp((p / curIso).toLong(), preview = true)
+            }
             applyRepeating()
         }
-        fun setRaw(on: Boolean) { rawWanted = on; if (lenses.isNotEmpty()) openLens(lensIndex, keepRes = true) }
-        fun selectLens(i: Int) { focusRegion = null; zoom = 1f; openLens(i, keepRes = false) }
-        fun selectResolution(i: Int) { resIndex = i; openLens(lensIndex, keepRes = true) }
+
+        fun setShutterManual(ns: Long?) {
+            val wasManual = manualActive()
+            shutterManual = ns
+            if (ns != null) curExp = clampExp(ns, preview = false)
+            if (!wasManual && manualActive()) seedFromMeter()
+            if (manualActive() && isoManual == null && ns != null) {
+                val p = exposureProduct()
+                if (p > 0) curIso = clampIso((p / curExp).roundToInt())
+            }
+            applyRepeating()
+        }
+
+        /** Start manual exposure from whatever auto exposure last chose. */
+        private fun seedFromMeter() {
+            if (isoManual == null && meterIso > 0) curIso = clampIso(meterIso)
+            if (shutterManual == null && meterExp > 0) curExp = clampExp(meterExp, preview = true)
+            isoManual?.let { curIso = clampIso(it) }
+            shutterManual?.let { curExp = clampExp(it, preview = false) }
+        }
+
+        private fun exposureProduct(): Double =
+            if (meterIso > 0 && meterExp > 0) meterIso.toDouble() * meterExp else curIso.toDouble() * curExp
+
+        private fun clampIso(v: Int): Int = isoRange?.let { v.coerceIn(it.lower, it.upper) } ?: v
+        private fun clampExp(v: Long, preview: Boolean): Long {
+            var e = exposureRange?.let { v.coerceIn(it.lower, it.upper) } ?: v
+            if (preview) e = min(e, 125_000_000L) // auto-solved shutter stays hand-holdable
+            return e
+        }
+
+        fun setWb(kelvin: Int?, tint: Int) { wbKelvin = kelvin; wbTint = tint; applyRepeating() }
+        fun setManualFocus(pos: Float?) {
+            focusPos = if (minFocus > 0f) pos?.coerceIn(0f, 1f) else null
+            if (focusPos != null) { focusRegion = null }
+            applyRepeating()
+        }
+        fun setFlash(mode: Flash) { flash = mode; applyRepeating() }
+        fun setRaw(on: Boolean) { rawWanted = on; configLevel = 0; if (lenses().isNotEmpty()) openLens(lensIndex, keepRes = true) }
+        fun selectResolution(i: Int) { resIndex = i; configLevel = 0; openLens(lensIndex, keepRes = true) }
+
+        fun setFront(on: Boolean) {
+            if (on && frontLenses.isEmpty()) return
+            if (front == on) return
+            front = on
+            focusRegion = null; aeLock = false
+            pendingRatio = 1f
+            openLens(if (on) 0 else defaultBack, keepRes = false)
+        }
+
+        fun forgetLut(source: String) {
+            lutTex.remove(source)?.let { if (it != 0) GLES20.glDeleteTextures(1, intArrayOf(it), 0) }
+        }
+
+        // ---------- zoom ----------
+        private fun reach(l: Lens): Pair<Float, Float> = (l.factor * l.zrLo) to (l.factor * l.zrHi)
+
+        private fun covers(i: Int, t: Float): Boolean {
+            val l = lenses().getOrNull(i) ?: return false
+            val (lo, hi) = reach(l)
+            return t >= lo * 0.999f && t <= hi * 1.001f
+        }
+
+        /** Stay on the current lens when it can reach t, unless a longer lens gives a sharper picture. */
+        private fun chooseLens(t: Float): Int {
+            val ls = lenses()
+            if (ls.isEmpty()) return 0
+            val tele = ls.indices
+                .filter { ls[it].factor <= t * 1.001f && t <= ls[it].factor * ls[it].zrHi * 1.001f }
+                .maxByOrNull { ls[it].factor }
+            if (covers(lensIndex, t)) {
+                val cur = ls[lensIndex]
+                if (tele != null && ls[tele].factor > cur.factor + 0.05f) return tele
+                return lensIndex
+            }
+            if (tele != null) return tele
+            ls.indices.firstOrNull { covers(it, t) }?.let { return it }
+            return ls.indices.minByOrNull { i ->
+                val (lo, hi) = reach(ls[i]); if (t < lo) lo - t else t - hi
+            } ?: 0
+        }
+
+        private fun zoomBounds(): Pair<Float, Float> {
+            val ls = lenses()
+            if (ls.isEmpty()) return 1f to 1f
+            if (maxResNow()) { val f = curLens()?.factor ?: 1f; return f to f }
+            val lo = ls.minOf { it.factor * it.zrLo }
+            val hi = min(ls.maxOf { it.factor * it.zrHi }, 50f)
+            return lo to max(lo, hi)
+        }
+
+        private fun zoomStops(): List<Float> {
+            val ls = lenses()
+            val (lo, hi) = zoomBounds()
+            val stops = ArrayList<Float>()
+            for (l in ls) stops.add(l.factor)
+            val main = ls.minByOrNull { abs(it.factor - 1f) }
+            if (main != null && main.zrLo < 0.95f && ls.none { it.factor < 0.95f }) stops.add(main.factor * main.zrLo)
+            for (want in floatArrayOf(2f, 5f, 10f)) {
+                if (want <= hi * 1.001f && stops.none { abs(it - want) / want < 0.3f }) stops.add(want)
+            }
+            val sorted = stops.filter { it >= lo * 0.999f && it <= hi * 1.001f }.sorted()
+            val out = ArrayList<Float>()
+            for (s in sorted) if (out.none { abs(it - s) / s < 0.08f }) out.add(s)
+            return out.take(5)
+        }
+
+        private fun reportZoom() {
+            val l = curLens() ?: return
+            val (lo, hi) = zoomBounds()
+            onZoom?.invoke(ZoomInfo(lo, hi, zoomStops(), l.factor * zoom, l.label))
+        }
+
+        fun setZoomFactor(t: Float, settle: Boolean) {
+            val ls = lenses()
+            if (ls.isEmpty()) return
+            val (lo, hi) = zoomBounds()
+            val target = t.coerceIn(lo, hi)
+            if (settle && !maxResNow()) {
+                val best = chooseLens(target)
+                if (best != lensIndex) {
+                    if (capturing != null) return
+                    pendingRatio = target / ls[best].factor
+                    focusRegion = null; aeLock = false
+                    openLens(best, keepRes = false)
+                    return
+                }
+            }
+            val l = curLens() ?: return
+            zoom = if (maxResNow()) 1f else (target / l.factor).coerceIn(zoomMin, zoomMax)
+            applyRepeating()
+            reportZoom()
+        }
 
         // ---------- GL lifecycle ----------
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -242,12 +453,14 @@ class CameraGLView @JvmOverloads constructor(
             aPosition = GLES20.glGetAttribLocation(program, "aPosition")
             aTexCoord = GLES20.glGetAttribLocation(program, "aTexCoord")
             uStMatrix = GLES20.glGetUniformLocation(program, "uStMatrix")
-            uRot = GLES20.glGetUniformLocation(program, "uRot")
             uScale = GLES20.glGetUniformLocation(program, "uScale")
             uCameraTex = GLES20.glGetUniformLocation(program, "uCameraTex")
             uLutTex = GLES20.glGetUniformLocation(program, "uLutTex")
             uUseLut = GLES20.glGetUniformLocation(program, "uUseLut")
-            uLutStrength = GLES20.glGetUniformLocation(program, "uLutStrength")
+            uLutMix = GLES20.glGetUniformLocation(program, "uLutMix")
+            uPeak = GLES20.glGetUniformLocation(program, "uPeak")
+            uZebra = GLES20.glGetUniformLocation(program, "uZebra")
+            uTexel = GLES20.glGetUniformLocation(program, "uTexel")
 
             val tex = IntArray(1)
             GLES20.glGenTextures(1, tex, 0)
@@ -263,9 +476,9 @@ class CameraGLView @JvmOverloads constructor(
             st.setOnFrameAvailableListener(this)
             cameraSurfaceTexture = st
 
-            for (i in lutAssets.indices) lutTexIds[i] = loadLutTexture(lutAssets[i])
+            lutTex.clear() // the old GL context (and its textures) is gone
 
-            if (lenses.isEmpty()) enumerateLenses()
+            if (backLenses.isEmpty() && frontLenses.isEmpty()) enumerateLenses()
             openLens(lensIndex, keepRes = resIndex >= 0)
         }
 
@@ -298,42 +511,31 @@ class CameraGLView @JvmOverloads constructor(
             if (ratio > 1f) { scaleX = 1f / ratio; scaleY = 1f } else { scaleX = 1f; scaleY = ratio }
         }
 
-        override fun onDrawFrame(gl: GL10?) {
-            val st = cameraSurfaceTexture ?: return
-            synchronized(this) {
-                if (frameAvailable) {
-                    try {
-                        st.updateTexImage()
-                        st.getTransformMatrix(stMatrix)
-                    } catch (_: Exception) {}
-                    frameAvailable = false
-                }
-            }
+        private fun lutTexture(src: String?): Int {
+            if (src == null) return 0
+            lutTex[src]?.let { return it }
+            val t = try { loadLutTexture(src) } catch (e: Exception) { e.printStackTrace(); 0 }
+            lutTex[src] = t
+            return t
+        }
 
-            GLES20.glViewport(0, 0, surfaceW, surfaceH)
-            GLES20.glClearColor(0f, 0f, 0f, 1f)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-            if (cropW == 0 || cropH == 0) return
-            GLES20.glViewport(cropX, cropY, cropW, cropH)
-
+        private fun drawQuad(lut: Int, mix: Float, effects: Boolean) {
             GLES20.glUseProgram(program)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
             GLES20.glUniform1i(uCameraTex, 0)
-
-            val useLut = filterIndex in 1..lutTexIds.size
+            val useLut = lut != 0 && mix > 0.001f
             if (useLut) {
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lutTexIds[filterIndex - 1])
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lut)
                 GLES20.glUniform1i(uLutTex, 1)
             }
             GLES20.glUniform1f(uUseLut, if (useLut) 1f else 0f)
-            GLES20.glUniform1f(uLutStrength, lutStrength)
+            GLES20.glUniform1f(uLutMix, mix.coerceIn(0f, 1f))
+            GLES20.glUniform1f(uPeak, if (effects && peaking) 1f else 0f)
+            GLES20.glUniform1f(uZebra, if (effects && zebra) 1f else 0f)
+            GLES20.glUniform2f(uTexel, 1.5f / previewSize.width, 1.5f / previewSize.height)
             GLES20.glUniformMatrix4fv(uStMatrix, 1, false, stMatrix, 0)
-            val rad = Math.toRadians(rotationDeg.toDouble())
-            val c = cos(rad).toFloat()
-            val s = sin(rad).toFloat()
-            GLES20.glUniformMatrix2fv(uRot, 1, false, floatArrayOf(c, s, -s, c), 0)
             GLES20.glUniform2f(uScale, scaleX, scaleY)
 
             GLES20.glEnableVertexAttribArray(aPosition)
@@ -343,6 +545,106 @@ class CameraGLView @JvmOverloads constructor(
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GLES20.glDisableVertexAttribArray(aPosition)
             GLES20.glDisableVertexAttribArray(aTexCoord)
+        }
+
+        override fun onDrawFrame(gl: GL10?) {
+            val st = cameraSurfaceTexture ?: return
+            var fresh = false
+            synchronized(this) {
+                if (frameAvailable) {
+                    try {
+                        st.updateTexImage()
+                        st.getTransformMatrix(stMatrix)
+                        fresh = true
+                    } catch (_: Exception) {}
+                    frameAvailable = false
+                }
+            }
+
+            val lut = lutTexture(lookSource)
+            val mix = lookStrength
+
+            // Side passes drawn into the back buffer's corner, read back, then painted over below.
+            if (cropW > 0 && cropH > 0 && surfaceW >= 160 && surfaceH >= 160) {
+                if (thumbRequested && fresh) {
+                    thumbRequested = false
+                    grabThumb()
+                }
+                if (fresh) {
+                    frameNo++
+                    if (frameNo % 4L == 0L) meter(lut, mix)
+                }
+            }
+
+            GLES20.glViewport(0, 0, surfaceW, surfaceH)
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            if (cropW == 0 || cropH == 0) return
+            GLES20.glViewport(cropX, cropY, cropW, cropH)
+            drawQuad(lut, mix, effects = true)
+        }
+
+        private fun grabThumb() {
+            val tw = 120
+            val th = (tw * cropH.toFloat() / cropW).roundToInt().coerceIn(40, 240)
+            GLES20.glViewport(0, 0, tw, th)
+            drawQuad(0, 0f, effects = false)
+            val buf = ByteBuffer.allocateDirect(tw * th * 4).order(ByteOrder.nativeOrder())
+            GLES20.glReadPixels(0, 0, tw, th, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+            buf.rewind()
+            try {
+                val raw = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+                raw.copyPixelsFromBuffer(buf)
+                val m = Matrix().apply { preScale(1f, -1f) } // GL rows start at the bottom
+                val bmp = Bitmap.createBitmap(raw, 0, 0, tw, th, m, false)
+                if (bmp !== raw) raw.recycle()
+                onThumb?.invoke(bmp)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        /** Histogram + light meter from a 64x64 graded copy; also drives ISO / shutter priority. */
+        private fun meter(lut: Int, mix: Float) {
+            val n = meterSize
+            GLES20.glViewport(0, 0, n, n)
+            drawQuad(lut, mix, effects = false)
+            meterBuf.rewind()
+            GLES20.glReadPixels(0, 0, n, n, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, meterBuf)
+            meterBuf.rewind()
+            java.util.Arrays.fill(hist, 0)
+            var sumLin = 0.0
+            val count = n * n
+            for (i in 0 until count) {
+                val r = meterBuf.get().toInt() and 255
+                val g = meterBuf.get().toInt() and 255
+                val b = meterBuf.get().toInt() and 255
+                meterBuf.get()
+                val y = (r * 77 + g * 150 + b * 29) shr 8
+                hist[y shr 2]++
+                sumLin += LIN[y]
+            }
+            // average in linear light, back to display gamma
+            val meanLin = (sumLin / count).coerceAtLeast(1e-5)
+            val targetLin = MID_GREY_LIN
+            val offsetEv = (ln(meanLin / targetLin) / ln(2.0)).toFloat()
+
+            if (manualActive() && (isoManual == null) != (shutterManual == null)) {
+                // priority mode: solve the auto parameter towards mid grey (+ EV compensation)
+                val wantLin = targetLin * 2.0.pow(evSteps * evStepSize)
+                var ratio = (wantLin / meanLin).coerceIn(0.25, 4.0)
+                ratio = ratio.pow(0.45) // damped: the camera answers a few frames later
+                if (abs(ln(ratio)) > 0.04) {
+                    if (shutterManual != null) {
+                        val nIso = clampIso((curIso * ratio).roundToInt())
+                        if (nIso != curIso) { curIso = nIso; applyRepeating() }
+                    } else {
+                        val nExp = clampExp((curExp * ratio).toLong(), preview = true)
+                        if (nExp != curExp) { curExp = nExp; applyRepeating() }
+                    }
+                }
+            }
+            if (frameNo % 8L == 0L) onHistogram?.invoke(hist.copyOf(), offsetEv)
         }
 
         override fun onFrameAvailable(st: SurfaceTexture?) { synchronized(this) { frameAvailable = true } }
@@ -363,38 +665,123 @@ class CameraGLView @JvmOverloads constructor(
             return (f * 43.27 / diag).roundToInt() // 35mm-equivalent by diagonal (CIPA)
         }
 
-        /** Discover back-facing cameras, one entry per real focal length, wide to tele. */
-        private fun enumerateLenses() {
-            data class L(val id: String, val equiv: Int)
-            val found = mutableListOf<L>()
-            try {
-                for (id in manager.cameraIdList) {
-                    val ch = manager.getCameraCharacteristics(id)
-                    if (ch.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) continue
-                    val f = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
-                    found.add(L(id, equiv35(ch, f)))
+        private fun zoomRange(ch: CameraCharacteristics): Triple<Float, Float, Boolean> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                ch.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.let { r ->
+                    val lo = r.lower.coerceIn(0.3f, 1f)
+                    return Triple(lo, max(lo, r.upper), true)
                 }
-            } catch (e: Exception) { e.printStackTrace() }
-
-            val uniq = found.filter { it.equiv > 0 }
-                .groupBy { it.equiv }.map { it.value.first() }
-                .sortedBy { it.equiv }
-                .ifEmpty { found }
-
-            lenses.clear()
-            for (l in uniq) lenses.add(l.id to (if (l.equiv > 0) "${l.equiv}MM" else "MAIN"))
-            if (lenses.isEmpty()) {
-                try { manager.cameraIdList.firstOrNull()?.let { lenses.add(it to "MAIN") } } catch (_: Exception) {}
             }
-            // default: the lens closest to a ~24mm main camera
+            return Triple(1f, max(1f, ch.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f), false)
+        }
+
+        /** True for cameras an app can stream from (not depth / IR-only sensors). */
+        private fun usable(ch: CameraCharacteristics): Boolean {
+            val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: return false
+            if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE !in caps) return false
+            val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return false
+            val jpeg = map.getOutputSizes(ImageFormat.JPEG) ?: return false
+            val prev = map.getOutputSizes(SurfaceTexture::class.java) ?: return false
+            return jpeg.isNotEmpty() && prev.isNotEmpty()
+        }
+
+        private fun maxJpegArea(ch: CameraCharacteristics): Long =
+            ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(ImageFormat.JPEG)?.maxOfOrNull { area(it) } ?: 0L
+
+        /**
+         * Discover cameras: back lenses (one per real focal length, wide to tele) and the front camera.
+         * Works across vendors: Pixels expose one logical back camera (ultra-wide and tele are reached
+         * through its zoom ratio), Samsung exposes logical + physical ids, and some Xiaomi / Oppo /
+         * Realme builds leave extra lenses out of the id list, so a few ids beyond it are probed.
+         * Depth, macro-only and IR sensors are skipped.
+         */
+        private fun enumerateLenses() {
+            data class Cand(val lens: Lens, val facing: Int?, val px: Long, val listed: Boolean)
+            val cands = mutableListOf<Cand>()
+            val listed = try { manager.cameraIdList.toList() } catch (e: Exception) { emptyList() }
+            val probe = (0..9).map { it.toString() }.filter { it !in listed }
+            for (id in listed + probe) {
+                try {
+                    val ch = manager.getCameraCharacteristics(id)
+                    if (!usable(ch)) continue
+                    val f = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+                    val (lo, hi, api) = zoomRange(ch)
+                    cands.add(Cand(Lens(id, equiv35(ch, f), lo, hi, api), ch.get(CameraCharacteristics.LENS_FACING),
+                        maxJpegArea(ch), id in listed))
+                } catch (e: Throwable) {
+                    // unknown / hidden id on this phone: ignore
+                }
+            }
+
+            val backC = cands.filter { it.facing == CameraCharacteristics.LENS_FACING_BACK }
+            val frontC = cands.filter { it.facing == CameraCharacteristics.LENS_FACING_FRONT }
+            // 2MP macro / depth helpers make poor "lenses"; keep them only if nothing else exists
+            val goodBack = backC.filter { it.px >= 3_000_000L }.ifEmpty { backC }
+
+            // one camera per focal length: listed ids first (the logical / primary one), then most pixels
+            val uniq = goodBack.filter { it.lens.equiv > 0 }
+                .groupBy { it.lens.equiv }
+                .map { g -> g.value.sortedWith(compareByDescending<Cand> { it.listed }.thenByDescending { it.px }).first() }
+                // drop lenses whose focal length is within 8% of one already kept
+                .sortedBy { it.lens.equiv }
+                .fold(mutableListOf<Cand>()) { acc, c ->
+                    val prev = acc.lastOrNull()
+                    if (prev != null && c.lens.equiv < prev.lens.equiv * 1.08f) {
+                        if (!prev.listed && c.listed) { acc[acc.size - 1] = c }
+                    } else acc.add(c)
+                    acc
+                }
+                .map { it.lens }
+                .ifEmpty { goodBack.take(1).map { it.lens } }
+
+            backLenses.clear(); backLenses.addAll(uniq)
+            frontLenses.clear()
+            frontC.sortedWith(compareByDescending<Cand> { it.listed }.thenByDescending { it.px })
+                .firstOrNull()?.let { frontLenses.add(it.lens) }
+            if (backLenses.isEmpty() && frontLenses.isNotEmpty()) front = true
+            recomputeFactors()
+            // A probed (unlisted) lens is only worth it when no listed camera can zoom to it:
+            // on Pixels the hidden physical lenses can't be opened directly but the logical
+            // camera reaches them through its zoom ratio anyway.
+            val probed = cands.filter { !it.listed }.map { it.lens.id }.toSet()
+            val listedBack = backLenses.filter { it.id !in probed }
+            val redundant = backLenses.filter { l ->
+                l.id in probed && listedBack.any { o -> l.factor >= o.factor * o.zrLo * 0.97f && l.factor <= o.factor * o.zrHi * 1.03f }
+            }
+            if (redundant.isNotEmpty() && listedBack.isNotEmpty()) {
+                backLenses.removeAll(redundant)
+                recomputeFactors()
+            }
+            lensIndex = if (front) 0 else defaultBack
+        }
+
+        /** Zoom factors are relative to the main (~24mm) back lens. */
+        private fun recomputeFactors() {
             var best = 0
             var bestD = Int.MAX_VALUE
-            for (i in uniq.indices) {
-                val d = abs(uniq[i].equiv - 24)
+            for (i in backLenses.indices) {
+                val d = abs(backLenses[i].equiv - 24)
                 if (d < bestD) { bestD = d; best = i }
             }
-            lensIndex = if (lenses.isEmpty()) 0 else best.coerceIn(0, lenses.size - 1)
-            onLenses?.invoke(lenses.map { it.second }, lensIndex)
+            defaultBack = best
+            val mainEq = backLenses.getOrNull(best)?.equiv ?: 0
+            for (l in backLenses) l.factor = if (l.equiv > 0 && mainEq > 0) l.equiv.toFloat() / mainEq else 1f
+            frontLenses.forEach { it.factor = 1f }
+        }
+
+        /** A lens the phone listed but won't open for apps: forget it and fall back to the main one. */
+        private fun dropLens(id: String) {
+            val wasFront = front
+            val ls = if (wasFront) frontLenses else backLenses
+            if (ls.size <= 1) return
+            val mainId = backLenses.getOrNull(defaultBack)?.id
+            if (!wasFront && id == mainId) return
+            ls.removeAll { it.id == id }
+            recomputeFactors()
+            pendingRatio = 1f
+            onCameraError?.invoke("That lens isn't available to apps on this phone")
+            openLens(if (wasFront) 0 else defaultBack, keepRes = false)
         }
 
         private fun mpLabel(s: Size): String {
@@ -421,12 +808,12 @@ class CameraGLView @JvmOverloads constructor(
                 val seen = HashSet<String>()
                 for (s in sameShape) {
                     if (area(s) < 2_000_000L) continue
-                    // skip near-duplicates such as 12.6MP vs 12.5MP
                     if (out.any { abs(area(it.size) - area(s)) * 20 < area(it.size) }) continue
                     val label = mpLabel(s)
                     if (seen.add(label)) out.add(Res(label, s, false))
                     if (out.size >= 3) break
                 }
+                if (out.isEmpty()) out.add(Res(mpLabel(biggest), biggest, false))
             }
             if (Build.VERSION.SDK_INT >= 31) {
                 val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
@@ -454,21 +841,27 @@ class CameraGLView @JvmOverloads constructor(
         }
 
         private fun choosePreview(sizes: Array<Size>, aspect: Double): Size {
+            // safe mode: 1280 preview is a guaranteed stream combination with a JPEG on every phone
+            val cap = if (configLevel >= 2) 1280 else 1920
             val match = sizes.filter {
-                max(it.width, it.height) <= 1920 && abs(it.width.toDouble() / it.height - aspect) < 0.02
+                max(it.width, it.height) <= cap && abs(it.width.toDouble() / it.height - aspect) < 0.02
             }
             return match.maxByOrNull { area(it) }
-                ?: sizes.filter { max(it.width, it.height) <= 1920 }.maxByOrNull { area(it) }
-                ?: sizes[0]
+                ?: sizes.filter { max(it.width, it.height) <= cap }.maxByOrNull { area(it) }
+                ?: sizes.minByOrNull { area(it) }!!
         }
 
         // ---------- open / session ----------
         private fun openLens(index: Int, keepRes: Boolean) {
-            if (lenses.isEmpty()) return
+            val ls = lenses()
+            if (ls.isEmpty()) return
             ensureBgThread()
+            capturing?.fail("Capture interrupted")
+            cancelPrecapture()
             closeCaptureSession()
-            lensIndex = index.coerceIn(0, lenses.size - 1)
-            val id = lenses[lensIndex].first
+            lensIndex = index.coerceIn(0, ls.size - 1)
+            val lens = ls[lensIndex]
+            val id = lens.id
             try {
                 val ch = manager.getCameraCharacteristics(id)
                 chars = ch
@@ -482,30 +875,38 @@ class CameraGLView @JvmOverloads constructor(
                 val evRange = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
                 val evStep = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
                 evStepSize = if (evStep != null) evStep.numerator.toDouble() / evStep.denominator else 0.5
-                isoValue = isoRange?.lower?.coerceAtLeast(100) ?: 100
+                evSteps = evSteps.coerceIn(evRange?.lower ?: 0, evRange?.upper ?: 0)
                 afModes = ch.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: IntArray(0)
+                aeModes = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES) ?: IntArray(0)
+                awbModes = ch.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: IntArray(0)
+                wbManualOk = CameraMetadata.CONTROL_AWB_MODE_OFF in awbModes &&
+                    CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING in caps
                 maxAfRegions = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
                 maxAeRegions = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
                 flashAvailable = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                if (!flashAvailable) flash = Flash.OFF
+                minFocus = ch.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+                if (minFocus <= 0f) focusPos = null
+                if (!manualSupported) { isoManual = null; shutterManual = null }
+                isoManual?.let { curIso = clampIso(it) }
+                shutterManual?.let { curExp = clampExp(it, preview = false) }
+                meterIso = 0; meterExp = 0L; awbTransform = null
 
-                zoomRatioSupported = false
-                if (Build.VERSION.SDK_INT >= 30) {
-                    ch.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.let { r ->
-                        zoomRatioSupported = true
-                        zoomMin = max(1f, r.lower)
-                        zoomMax = max(zoomMin, r.upper)
-                    }
-                }
-                if (!zoomRatioSupported) {
-                    zoomMin = 1f
-                    zoomMax = max(1f, ch.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f)
-                }
+                zoomRatioSupported = lens.ratioApi
+                zoomMin = lens.zrLo
+                zoomMax = lens.zrHi
 
                 resOptions = buildResOptions(ch)
+                if (configLevel >= 2) resOptions = resOptions.filter { !it.maxRes }.ifEmpty { resOptions }
                 if (!keepRes || resIndex !in resOptions.indices) resIndex = defaultResIndex(resOptions)
+                if (configLevel >= 2 && resOptions.isNotEmpty()) {
+                    resIndex = resOptions.indices.minByOrNull { area(resOptions[it].size) } ?: 0
+                }
                 val res = resOptions.getOrNull(resIndex)
                 val maxRes = res?.maxRes == true
-                zoom = if (maxRes) 1f else zoom.coerceIn(zoomMin, zoomMax)
+                val wantRatio = pendingRatio ?: zoom
+                pendingRatio = null
+                zoom = if (maxRes) 1f else wantRatio.coerceIn(zoomMin, zoomMax)
 
                 val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 val rawSizes = map?.getOutputSizes(ImageFormat.RAW_SENSOR)
@@ -515,13 +916,24 @@ class CameraGLView @JvmOverloads constructor(
 
                 onCaps?.invoke(
                     Caps(
-                        manualSupported, isoRange, exposureRange,
-                        evRange?.lower ?: 0, evRange?.upper ?: 0, evStepSize,
-                        zoomMin, if (maxRes) 1f else zoomMax,
-                        flashAvailable, rawAvailable && !maxRes, rawOn
+                        front = front,
+                        manualSupported = manualSupported,
+                        isoRange = isoRange,
+                        exposureRange = exposureRange,
+                        evMin = evRange?.lower ?: 0,
+                        evMax = evRange?.upper ?: 0,
+                        evStep = evStepSize,
+                        flashAvailable = flashAvailable,
+                        rawAvailable = rawAvailable && !maxRes,
+                        rawOn = rawOn,
+                        wbManual = wbManualOk || awbModes.size > 1,
+                        focusManual = minFocus > 0f,
+                        minFocusDiopters = minFocus,
+                        hasFront = frontLenses.isNotEmpty() && backLenses.isNotEmpty()
                     )
                 )
                 onResolutions?.invoke(resOptions, resIndex)
+                reportZoom()
 
                 if (res != null) {
                     jpegReader = ImageReader.newInstance(res.size.width, res.size.height, ImageFormat.JPEG, 2).also {
@@ -551,6 +963,7 @@ class CameraGLView @JvmOverloads constructor(
                 manager.openCamera(id, object : CameraDevice.StateCallback() {
                     override fun onOpened(device: CameraDevice) {
                         cameraDevice = device
+                        openRetries = 0
                         startSession(device, maxRes)
                     }
                     override fun onDisconnected(device: CameraDevice) {
@@ -560,13 +973,38 @@ class CameraGLView @JvmOverloads constructor(
                     override fun onError(device: CameraDevice, error: Int) {
                         device.close()
                         if (cameraDevice === device) cameraDevice = null
-                        onCameraError?.invoke("Camera error ($error)")
+                        onOpenFailed(id, error)
                     }
                 }, bgHandler)
             } catch (e: Exception) {
                 e.printStackTrace()
-                onCameraError?.invoke("Could not open camera")
+                // CameraAccessException = busy / not ready yet; anything else = this id can't be opened
+                onOpenFailed(id, if (e is android.hardware.camera2.CameraAccessException) -1 else -2)
             }
+        }
+
+        /**
+         * Busy camera (another app, or the last session not yet released on slower phones): retry a
+         * few times. A lens that refuses to open at all is dropped in favour of the main lens.
+         */
+        private fun onOpenFailed(id: String, error: Int) {
+            val busy = error == CameraDevice.StateCallback.ERROR_CAMERA_IN_USE ||
+                error == CameraDevice.StateCallback.ERROR_MAX_CAMERAS_IN_USE || error == -1
+            if (busy && openRetries < 3) {
+                openRetries++
+                bgHandler?.postDelayed({ openLens(lensIndex, keepRes = true) }, 500L * openRetries)
+                return
+            }
+            openRetries = 0
+            val main = if (front) frontLenses.firstOrNull()?.id else backLenses.getOrNull(defaultBack)?.id
+            if (id != main) { bgHandler?.post { dropLens(id) }; return }
+            if (configLevel < 2) {
+                configLevel = 2
+                bgHandler?.post { openLens(lensIndex, keepRes = false) }
+                return
+            }
+            onCameraError?.invoke(if (error == CameraDevice.StateCallback.ERROR_CAMERA_DISABLED)
+                "Camera is disabled by a device policy" else "Camera is in use or unavailable ($error)")
         }
 
         private fun startSession(device: CameraDevice, maxRes: Boolean) {
@@ -589,20 +1027,26 @@ class CameraGLView @JvmOverloads constructor(
                     SessionConfiguration.SESSION_REGULAR, outs, exec,
                     object : CameraCaptureSession.StateCallback() {
                         override fun onConfigured(s: CameraCaptureSession) {
+                            if (cameraDevice !== device) { try { s.close() } catch (_: Exception) {}; return }
                             session = s
-                            retriedConfig = false
                             applyRepeating()
                         }
                         override fun onConfigureFailed(s: CameraCaptureSession) {
-                            if (!retriedConfig) {
-                                // e.g. RAW + this resolution isn't a supported combination: fall back once
-                                retriedConfig = true
-                                rawWanted = false
-                                resIndex = defaultResIndex(resOptions)
-                                onCameraError?.invoke("That mode isn't supported on this lens, switched back")
-                                bgHandler?.post { openLens(lensIndex, keepRes = true) }
-                            } else {
-                                onCameraError?.invoke("Camera configuration failed")
+                            // Not every phone supports every stream combination (RAW + 50MP, big
+                            // previews on budget chips...). Step down until one works.
+                            when (configLevel) {
+                                0 -> {
+                                    configLevel = 1
+                                    rawWanted = false
+                                    resIndex = defaultResIndex(resOptions)
+                                    onCameraError?.invoke("That mode isn't supported on this lens, switched back")
+                                    bgHandler?.post { openLens(lensIndex, keepRes = true) }
+                                }
+                                1 -> {
+                                    configLevel = 2
+                                    bgHandler?.post { openLens(lensIndex, keepRes = false) }
+                                }
+                                else -> onCameraError?.invoke("Camera configuration failed on this lens")
                             }
                         }
                     }
@@ -625,7 +1069,8 @@ class CameraGLView @JvmOverloads constructor(
         }
 
         fun closeCamera() {
-            job?.let { if (!it.isStarted()) it.fail("Camera closed before the photo was taken") }
+            capturing?.fail("Camera closed before the photo was taken")
+            cancelPrecapture()
             closeCaptureSession()
             bgThread?.quitSafely()
             bgThread = null
@@ -636,7 +1081,10 @@ class CameraGLView @JvmOverloads constructor(
         private fun pickMode(avail: IntArray?, want: Int): Int? =
             if (avail != null && want in avail) want else null
 
-        private fun jpegOrientation(): Int = (sensorOrientation + deviceOrientation) % 360
+        private fun jpegOrientation(): Int {
+            val dev = if (front) -deviceOrientation else deviceOrientation
+            return ((sensorOrientation + dev) % 360 + 360) % 360
+        }
 
         private fun cropForZoom(): Rect? {
             val a = activeArray ?: return null
@@ -647,30 +1095,59 @@ class CameraGLView @JvmOverloads constructor(
             return Rect(l, t, l + w, t + h)
         }
 
+        private fun aeModeFor(): Int {
+            val want = when (flash) {
+                Flash.AUTO -> CameraMetadata.CONTROL_AE_MODE_ON_AUTO_FLASH
+                Flash.ON -> CameraMetadata.CONTROL_AE_MODE_ON_ALWAYS_FLASH
+                else -> CameraMetadata.CONTROL_AE_MODE_ON
+            }
+            return if (flashAvailable && want in aeModes) want else CameraMetadata.CONTROL_AE_MODE_ON
+        }
+
         private fun applyCommon(b: CaptureRequest.Builder, still: Boolean) {
             val ch = chars
-            if (manual && manualSupported) {
+            val manual = manualActive()
+            if (manual) {
                 b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-                isoRange?.let { b.set(CaptureRequest.SENSOR_SENSITIVITY, isoValue.coerceIn(it.lower, it.upper)) }
-                val exp = exposureRange?.let { exposureNs.coerceIn(it.lower, it.upper) } ?: exposureNs
+                b.set(CaptureRequest.SENSOR_SENSITIVITY, clampIso(curIso))
+                val exp = exposureRange?.let { curExp.coerceIn(it.lower, it.upper) } ?: curExp
                 b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exp)
                 var fd = max(exp, 33_333_333L)
                 ch?.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION)?.let { fd = min(fd, it) }
                 b.set(CaptureRequest.SENSOR_FRAME_DURATION, fd)
             } else {
-                b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                b.set(CaptureRequest.CONTROL_AE_MODE, aeModeFor())
                 b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, evSteps)
+                if (aeLock) b.set(CaptureRequest.CONTROL_AE_LOCK, true)
             }
 
+            // focus: manual distance, tap region, or continuous
+            val fp = focusPos
             val region = focusRegion
-            if (region != null && CaptureRequest.CONTROL_AF_MODE_AUTO in afModes) {
+            if (fp != null && minFocus > 0f && CameraMetadata.CONTROL_AF_MODE_OFF in afModes) {
+                b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                b.set(CaptureRequest.LENS_FOCUS_DISTANCE, fp * minFocus)
+            } else if (region != null && CaptureRequest.CONTROL_AF_MODE_AUTO in afModes) {
                 b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
                 if (maxAfRegions > 0) b.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
-                if (maxAeRegions > 0 && !(manual && manualSupported)) {
-                    b.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
-                }
             } else if (CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE in afModes) {
                 b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+            }
+            if (region != null && maxAeRegions > 0 && !manual) {
+                b.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+            }
+
+            // white balance: auto, Kelvin + tint through colour gains, or the nearest preset
+            val k = wbKelvin
+            if (k == null) {
+                b.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+            } else if (wbManualOk) {
+                b.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
+                b.set(CaptureRequest.COLOR_CORRECTION_MODE, CaptureRequest.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
+                b.set(CaptureRequest.COLOR_CORRECTION_GAINS, kelvinGains(k, wbTint))
+                awbTransform?.let { b.set(CaptureRequest.COLOR_CORRECTION_TRANSFORM, it) }
+            } else {
+                b.set(CaptureRequest.CONTROL_AWB_MODE, presetFor(k))
             }
 
             ch?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)?.let {
@@ -679,7 +1156,7 @@ class CameraGLView @JvmOverloads constructor(
                 }
             }
 
-            val maxResStill = still && resOptions.getOrNull(resIndex)?.maxRes == true
+            val maxResStill = still && maxResNow()
             if (!maxResStill) {
                 if (zoomRatioSupported && Build.VERSION.SDK_INT >= 30) {
                     b.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom)
@@ -689,14 +1166,15 @@ class CameraGLView @JvmOverloads constructor(
             }
 
             if (flashAvailable) {
-                b.set(
-                    CaptureRequest.FLASH_MODE,
-                    if (torch) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF
-                )
+                // with an auto/always-flash AE mode the camera drives the flash itself
+                val torch = flash == Flash.TORCH
+                if (torch || manual || aeModeFor() == CameraMetadata.CONTROL_AE_MODE_ON) {
+                    b.set(CaptureRequest.FLASH_MODE,
+                        if (torch) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
+                }
             }
 
             if (still) {
-                // the ISP's best-quality path for stills: real noise reduction, natural sharpening
                 pickMode(ch?.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES),
                     CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)?.let { b.set(CaptureRequest.NOISE_REDUCTION_MODE, it) }
                 pickMode(ch?.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES),
@@ -714,6 +1192,58 @@ class CameraGLView @JvmOverloads constructor(
             }
         }
 
+        /** Colour gains that neutralise light of the given colour temperature (lower K = cooler photo). */
+        private fun kelvinGains(kelvin: Int, tint: Int): RggbChannelVector {
+            val t = kelvin.coerceIn(1500, 15000) / 100.0
+            val r = if (t <= 66) 255.0 else 329.698727446 * (t - 60).pow(-0.1332047592)
+            val g = if (t <= 66) 99.4708025861 * ln(t) - 161.1195681661 else 288.1221695283 * (t - 60).pow(-0.0755148492)
+            val b = when {
+                t >= 66 -> 255.0
+                t <= 19 -> 0.0
+                else -> 138.5177312231 * ln(t - 10) - 305.0447927307
+            }
+            val rr = r.coerceIn(1.0, 255.0)
+            val gg = g.coerceIn(1.0, 255.0)
+            val bb = b.coerceIn(1.0, 255.0)
+            var gr = (gg / rr).toFloat().coerceIn(0.25f, 4f)
+            var gb = (gg / bb).toFloat().coerceIn(0.25f, 4f)
+            var gG = (1.0 - tint.coerceIn(-50, 50) / 200.0).toFloat() // + tint = magenta
+            val m = minOf(gr, gG, gb)
+            gr /= m; gb /= m; gG /= m
+            return RggbChannelVector(gr, gG, gG, gb)
+        }
+
+        private fun presetFor(k: Int): Int {
+            val presets = listOf(
+                2850 to CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT,
+                4000 to CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT,
+                5500 to CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT,
+                6500 to CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,
+                7500 to CameraMetadata.CONTROL_AWB_MODE_SHADE
+            ).filter { it.second in awbModes }
+            return presets.minByOrNull { abs(it.first - k) }?.second ?: CameraMetadata.CONTROL_AWB_MODE_AUTO
+        }
+
+        private val repeatCb = object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, r: TotalCaptureResult) {
+                val iso = r.get(CaptureResult.SENSOR_SENSITIVITY)
+                val exp = r.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                if (!manualActive()) {
+                    if (iso != null) meterIso = iso
+                    if (exp != null) meterExp = exp
+                }
+                if (wbKelvin == null) r.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)?.let { awbTransform = it }
+
+                if (precapShot != null) stepPrecapture(r.get(CaptureResult.CONTROL_AE_STATE))
+
+                val now = System.currentTimeMillis()
+                if (now - lastMeterPost > 180) {
+                    lastMeterPost = now
+                    onMeter?.invoke(Meter(iso, exp, r.get(CaptureResult.LENS_FOCUS_DISTANCE), r.get(CaptureResult.CONTROL_AF_STATE)))
+                }
+            }
+        }
+
         private fun applyRepeating() {
             val device = cameraDevice ?: return
             val s = session ?: return
@@ -722,14 +1252,14 @@ class CameraGLView @JvmOverloads constructor(
                 val b = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                 b.addTarget(surface)
                 applyCommon(b, still = false)
-                s.setRepeatingRequest(b.build(), null, bgHandler)
+                s.setRepeatingRequest(b.build(), repeatCb, bgHandler)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
 
         // ---------- focus ----------
-        fun focusAt(u: Float, v: Float) {
+        fun focusAt(u: Float, v: Float, lock: Boolean) {
             val a = activeArray ?: return
             val device = cameraDevice ?: return
             val s = session ?: return
@@ -742,10 +1272,11 @@ class CameraGLView @JvmOverloads constructor(
             var fu = 1f
             var fv = 1f
             if (contentAspect > regionAspect) fu = regionAspect / contentAspect else fv = contentAspect / regionAspect
-            val uu = 0.5f + (u - 0.5f) * fu
+            var uu = 0.5f + (u - 0.5f) * fu
             val vv = 0.5f + (v - 0.5f) * fv
+            if (front) uu = 1f - uu // the front preview is mirrored
 
-            // portrait screen -> sensor coordinates for a back camera
+            // portrait screen -> sensor coordinates
             val sx: Float
             val sy: Float
             when (sensorOrientation) {
@@ -754,22 +1285,31 @@ class CameraGLView @JvmOverloads constructor(
                 180 -> { sx = 1f - uu; sy = 1f - vv }
                 else -> { sx = uu; sy = vv }
             }
-            val zx = 0.5f + (sx - 0.5f) / zoom
-            val zy = 0.5f + (sy - 0.5f) / zoom
-            val size = (min(a.width(), a.height()) * 0.12f / zoom).toInt().coerceAtLeast(64)
+            // with the zoom-ratio API, regions are relative to the zoomed field of view already
+            val z = if (zoomRatioSupported) 1f else zoom
+            val zx = 0.5f + (sx - 0.5f) / z
+            val zy = 0.5f + (sy - 0.5f) / z
+            val size = (min(a.width(), a.height()) * 0.12f / z).toInt().coerceAtLeast(64)
             val cx = (zx * a.width()).toInt()
             val cy = (zy * a.height()).toInt()
             val l = (cx - size / 2).coerceIn(0, max(0, a.width() - size))
             val t = (cy - size / 2).coerceIn(0, max(0, a.height() - size))
             focusRegion = MeteringRectangle(l, t, size, size, MeteringRectangle.METERING_WEIGHT_MAX - 1)
+            aeLock = false
 
             try {
                 applyRepeating()
-                val b = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                b.addTarget(surface)
-                applyCommon(b, still = false)
-                b.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
-                s.capture(b.build(), null, bgHandler)
+                if (focusPos == null) {
+                    val b = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                    b.addTarget(surface)
+                    applyCommon(b, still = false)
+                    b.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
+                    s.capture(b.build(), null, bgHandler)
+                }
+                if (lock) {
+                    // let exposure settle on the new point, then hold it
+                    bgHandler?.postDelayed({ if (focusRegion != null) { aeLock = true; applyRepeating() } }, 450)
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -777,6 +1317,7 @@ class CameraGLView @JvmOverloads constructor(
 
         fun resetFocus() {
             focusRegion = null
+            aeLock = false
             val device = cameraDevice ?: return
             val s = session ?: return
             val surface = previewSurface ?: return
@@ -793,47 +1334,57 @@ class CameraGLView @JvmOverloads constructor(
         }
 
         // ---------- still capture ----------
-        private inner class Job(
+        private inner class Shot(
             val spec: CaptureSpec,
-            val cb: (Uri?, String?) -> Unit,
+            val onCaptured: () -> Unit,
+            val onSaved: (Uri?, String?) -> Unit,
             val wantRaw: Boolean,
             val jpegOrient: Int,
             val shotChars: CameraCharacteristics,
-            val evBias: Double?
+            val evBias: Double?,
+            val lensLabel: String,
+            val focal35: Int
         ) {
             var jpeg: ByteArray? = null
-            var raw: Image? = null
+            var raw: PhotoProcessor.RawData? = null
             var result: TotalCaptureResult? = null
-            private var started = false
-            private var finished = false
+            private var done = false
+            val watchdog = Runnable { fail("Capture timed out") }
 
-            @Synchronized fun isStarted() = started
-
+            /** Once the sensor data is in, free the camera for the next shot and develop in the background. */
             @Synchronized fun tryStart() {
-                if (started || finished) return
+                if (done) return
                 val bytes = jpeg ?: return
                 val res = result ?: return
                 if (wantRaw && raw == null) return
-                started = true
-                processor.execute { process(bytes, res) }
+                done = true
+                bgHandler?.removeCallbacks(watchdog)
+                if (capturing === this) capturing = null
+                developing.incrementAndGet()
+                onCaptured()
+                val rawData = raw
+                processor.execute { process(bytes, res, rawData) }
             }
 
             @Synchronized fun fail(msg: String) {
-                if (finished) return
-                finished = true
-                try { raw?.close() } catch (_: Exception) {}
-                if (job === this) job = null
-                cb(null, msg)
+                if (done) return
+                done = true
+                bgHandler?.removeCallbacks(watchdog)
+                if (capturing === this) capturing = null
+                if (precapShot === this) precapShot = null
+                onCaptured()
+                onSaved(null, msg)
             }
 
-            private fun process(bytes: ByteArray, r: TotalCaptureResult) {
+            private fun process(bytes: ByteArray, r: TotalCaptureResult, rawData: PhotoProcessor.RawData?) {
                 var uri: Uri? = null
                 var err: String? = null
                 val name = PhotoProcessor.newBaseName()
                 try {
-                    val lut = spec.lutAsset?.let { LutTable.load(context, it) }
+                    val lut = spec.lutSource?.let { LutTable.load(context, it) }
                     val bmp = PhotoProcessor.render(
-                        bytes, PhotoProcessor.exifRotation(bytes), spec.aspectLong, spec.aspectShort, lut, spec.lutStrength
+                        bytes, PhotoProcessor.exifRotation(bytes), spec.aspectLong, spec.aspectShort,
+                        lut, spec.lutStrength
                     )
                     val focal = r.get(CaptureResult.LENS_FOCAL_LENGTH)
                     val meta = PhotoProcessor.Meta(
@@ -841,10 +1392,10 @@ class CameraGLView @JvmOverloads constructor(
                         exposureNs = r.get(CaptureResult.SENSOR_EXPOSURE_TIME),
                         fNumber = r.get(CaptureResult.LENS_APERTURE),
                         focalMm = focal,
-                        focal35 = equiv35(shotChars, focal),
+                        focal35 = focal35,
                         evBias = evBias,
                         look = spec.lookName,
-                        lensLabel = spec.lensLabel
+                        lensLabel = lensLabel
                     )
                     uri = PhotoProcessor.saveJpeg(context, bmp, meta, name)
                     bmp.recycle()
@@ -855,61 +1406,124 @@ class CameraGLView @JvmOverloads constructor(
                     e.printStackTrace()
                     err = "Processing failed"
                 }
-                raw?.let { img ->
+                rawData?.let { rd ->
                     try {
                         PhotoProcessor.saveDng(
-                            context, shotChars, r, img, PhotoProcessor.exifOrientationFor(jpegOrient), name
+                            context, shotChars, r, rd, PhotoProcessor.exifOrientationFor(jpegOrient), name
                         )
                     } catch (e: Exception) {
                         e.printStackTrace()
-                    } finally {
-                        try { img.close() } catch (_: Exception) {}
                     }
                 }
-                synchronized(this) { finished = true }
-                if (job === this) job = null
-                cb(uri, err)
+                developing.decrementAndGet()
+                onSaved(uri, err)
             }
         }
 
-        fun takePicture(spec: CaptureSpec, cb: (Uri?, String?) -> Unit) {
+        fun takePicture(spec: CaptureSpec, onCaptured: () -> Unit, onSaved: (Uri?, String?) -> Unit) {
             val device = cameraDevice
             val s = session
             val rd = jpegReader
             val ch = chars
-            if (device == null || s == null || rd == null || ch == null) { cb(null, "Camera not ready"); return }
-            if (job != null) { cb(null, "Still saving the last photo"); return }
+            val lens = curLens()
+            if (device == null || s == null || rd == null || ch == null || lens == null) {
+                onCaptured(); onSaved(null, "Camera not ready"); return
+            }
+            if (capturing != null) { onCaptured(); onSaved(null, "Still taking the last photo"); return }
+            if (developing.get() >= 3) { onCaptured(); onSaved(null, "Still developing, one moment"); return }
 
-            val maxRes = resOptions.getOrNull(resIndex)?.maxRes == true
-            val rr = rawReader
-            val wantRaw = rr != null && !maxRes
-            val evBias = if (manual && manualSupported) null else evSteps * evStepSize
-            val j = Job(spec, cb, wantRaw, jpegOrientation(), ch, evBias)
-            job = j
+            val maxRes = maxResNow()
+            val wantRaw = rawReader != null && !maxRes
+            val evBias = if (manualActive()) null else evSteps * evStepSize
+            // field of view as a 35mm-equivalent focal length, including zoom
+            val eff = if (lens.equiv > 0) (lens.equiv * zoom).roundToInt() else 0
+            val shot = Shot(spec, onCaptured, onSaved, wantRaw, jpegOrientation(), ch, evBias,
+                if (eff > 0) "${eff}MM" + (if (front) " FRONT" else "") else lens.label, eff)
+            capturing = shot
+
+            val expMs = (if (manualActive()) curExp else max(meterExp, 0L)) / 1_000_000L
+            val needFlash = !manualActive() && flashAvailable && (flash == Flash.AUTO || flash == Flash.ON)
+            bgHandler?.postDelayed(shot.watchdog, 5000L + expMs * 3 + (if (needFlash) 2500L else 0L))
+
+            if (needFlash) startPrecapture(shot) else captureStill(shot)
+        }
+
+        private fun startPrecapture(shot: Shot) {
+            val device = cameraDevice
+            val s = session
+            val surface = previewSurface
+            if (device == null || s == null || surface == null) { captureStill(shot); return }
+            try {
+                val b = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                b.addTarget(surface)
+                applyCommon(b, still = false)
+                b.set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER, CameraMetadata.CONTROL_AE_PRECAPTURE_TRIGGER_START)
+                precapFrames = 0
+                precapState = 1
+                precapShot = shot
+                s.capture(b.build(), null, bgHandler)
+                bgHandler?.postDelayed(precapTimeout, 1500)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                precapShot = null; precapState = 0
+                captureStill(shot)
+            }
+        }
+
+        /** Runs on the camera thread for every preview result while a flash shot is metering. */
+        private fun stepPrecapture(ae: Int?) {
+            precapFrames++
+            when (precapState) {
+                1 -> if (ae == null || ae == CameraMetadata.CONTROL_AE_STATE_PRECAPTURE ||
+                    ae == CameraMetadata.CONTROL_AE_STATE_FLASH_REQUIRED || precapFrames > 8) precapState = 2
+                2 -> if (ae == null || ae != CameraMetadata.CONTROL_AE_STATE_PRECAPTURE) finishPrecapture()
+            }
+        }
+
+        private fun finishPrecapture() {
+            bgHandler?.removeCallbacks(precapTimeout)
+            val shot = precapShot ?: return
+            precapShot = null
+            precapState = 0
+            captureStill(shot)
+        }
+
+        private fun cancelPrecapture() {
+            bgHandler?.removeCallbacks(precapTimeout)
+            precapShot = null
+            precapState = 0
+        }
+
+        private fun captureStill(shot: Shot) {
+            val device = cameraDevice
+            val s = session
+            val rd = jpegReader
+            if (device == null || s == null || rd == null) { shot.fail("Camera not ready"); return }
             try {
                 val b = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
                 b.addTarget(rd.surface)
-                if (wantRaw && rr != null) b.addTarget(rr.surface)
+                val rr = rawReader
+                if (shot.wantRaw && rr != null) b.addTarget(rr.surface)
                 applyCommon(b, still = true)
-                if (maxRes && Build.VERSION.SDK_INT >= 31) {
+                if (maxResNow() && Build.VERSION.SDK_INT >= 31) {
                     b.set(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
                 }
                 s.capture(b.build(), object : CameraCaptureSession.CaptureCallback() {
                     override fun onCaptureCompleted(
                         session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult
                     ) {
-                        j.result = result
-                        j.tryStart()
+                        shot.result = result
+                        shot.tryStart()
                     }
                     override fun onCaptureFailed(
                         session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure
                     ) {
-                        j.fail("Capture failed")
+                        shot.fail("Capture failed")
                     }
                 }, bgHandler)
             } catch (e: Exception) {
                 e.printStackTrace()
-                j.fail("Capture error")
+                shot.fail("Capture error")
             }
         }
 
@@ -923,23 +1537,26 @@ class CameraGLView @JvmOverloads constructor(
             } finally {
                 img.close()
             }
-            val j = job ?: return
-            if (bytes == null) { j.fail("Could not read the photo"); return }
-            j.jpeg = bytes
-            j.tryStart()
+            val shot = capturing ?: return
+            if (bytes == null) { shot.fail("Could not read the photo"); return }
+            shot.jpeg = bytes
+            shot.tryStart()
         }
 
         private fun onRawAvailable(r: ImageReader) {
             val img = try { r.acquireNextImage() } catch (e: Exception) { null } ?: return
-            val j = job
-            if (j == null || !j.wantRaw) { img.close(); return }
-            j.raw = img
-            j.tryStart()
+            val shot = capturing
+            if (shot == null || !shot.wantRaw) { img.close(); return }
+            val data = try { PhotoProcessor.copyRaw(img) } catch (e: Throwable) { null } finally { img.close() }
+            if (data == null) { shot.fail("Could not read the RAW data"); return }
+            shot.raw = data
+            shot.tryStart()
         }
 
         // ---------- GL helpers ----------
-        private fun loadLutTexture(assetName: String): Int {
-            val bmp = context.assets.open(assetName).use { BitmapFactory.decodeStream(it) }
+        private fun loadLutTexture(source: String): Int {
+            val bmp = LutLibrary.open(context, source).use { BitmapFactory.decodeStream(it) }
+                ?: throw IllegalStateException("Could not read LUT")
             val tex = IntArray(1)
             GLES20.glGenTextures(1, tex, 0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
@@ -953,6 +1570,10 @@ class CameraGLView @JvmOverloads constructor(
         }
 
         companion object {
+            /** display-gamma byte -> linear light (approx. sRGB). */
+            private val LIN = DoubleArray(256) { (it / 255.0).pow(2.2) }
+            private val MID_GREY_LIN = 0.46.pow(2.2)
+
             private fun floatBuf(a: FloatArray): FloatBuffer =
                 ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder())
                     .asFloatBuffer().apply { put(a); position(0) }
@@ -981,31 +1602,34 @@ class CameraGLView @JvmOverloads constructor(
                 attribute vec4 aPosition;
                 attribute vec2 aTexCoord;
                 uniform mat4 uStMatrix;
-                uniform mat2 uRot;
                 uniform vec2 uScale;
                 varying vec2 vTexCoord;
                 void main() {
                     gl_Position = aPosition;
-                    // Crop (cover-scale) in screen space, then let the camera's own
-                    // transform map it onto the texture: that transform already includes
-                    // the sensor rotation and the OES flip.
-                    vec2 uv = aTexCoord - vec2(0.5);
-                    uv = uRot * uv;
-                    uv = uv * uScale;
-                    uv = uv + vec2(0.5);
+                    // Crop (cover-scale) in screen space, then let the camera's own transform map it
+                    // onto the texture: that transform already includes the sensor rotation, the OES
+                    // flip, and the mirror for the front camera.
+                    vec2 uv = (aTexCoord - vec2(0.5)) * uScale + vec2(0.5);
                     vTexCoord = (uStMatrix * vec4(uv, 0.0, 1.0)).xy;
                 }
             """
 
             private const val FRAG = """
                 #extension GL_OES_EGL_image_external : require
+                #ifdef GL_FRAGMENT_PRECISION_HIGH
                 precision highp float;
+                #else
+                precision mediump float;
+                #endif
                 varying vec2 vTexCoord;
                 uniform samplerExternalOES uCameraTex;
                 uniform sampler2D uLutTex;
                 uniform float uUseLut;
-                uniform float uLutStrength;
-                vec4 applyLut(vec4 color) {
+                uniform float uLutMix;
+                uniform float uPeak;
+                uniform float uZebra;
+                uniform vec2 uTexel;
+                vec3 applyLut(vec3 color) {
                     float blueColor = color.b * 63.0;
                     vec2 quad1;
                     quad1.y = floor(floor(blueColor) / 8.0);
@@ -1021,13 +1645,25 @@ class CameraGLView @JvmOverloads constructor(
                     t2.y = (quad2.y * 0.125) + 0.5/512.0 + ((0.125 - 1.0/512.0) * color.g);
                     vec4 n1 = texture2D(uLutTex, t1);
                     vec4 n2 = texture2D(uLutTex, t2);
-                    vec4 n = mix(n1, n2, fract(blueColor));
-                    return vec4(n.rgb, color.a);
+                    return mix(n1, n2, fract(blueColor)).rgb;
                 }
+                float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
                 void main() {
-                    vec4 cam = texture2D(uCameraTex, vTexCoord);
-                    vec4 graded = (uUseLut > 0.5) ? applyLut(cam) : cam;
-                    gl_FragColor = mix(cam, graded, uLutStrength);
+                    vec3 col = texture2D(uCameraTex, vTexCoord).rgb;
+                    if (uUseLut > 0.5) col = mix(col, applyLut(clamp(col, 0.0, 1.0)), uLutMix);
+                    if (uZebra > 0.5 && luma(col) > 0.96) {
+                        float s = mod(floor((gl_FragCoord.x + gl_FragCoord.y) / 7.0), 2.0);
+                        col = mix(col, vec3(0.0), s * 0.8);
+                    }
+                    if (uPeak > 0.5) {
+                        float l = luma(texture2D(uCameraTex, vTexCoord + vec2(uTexel.x, 0.0)).rgb);
+                        float r = luma(texture2D(uCameraTex, vTexCoord - vec2(uTexel.x, 0.0)).rgb);
+                        float u = luma(texture2D(uCameraTex, vTexCoord + vec2(0.0, uTexel.y)).rgb);
+                        float d = luma(texture2D(uCameraTex, vTexCoord - vec2(0.0, uTexel.y)).rgb);
+                        float e = abs(l - r) + abs(u - d);
+                        if (e > 0.22) col = mix(col, vec3(0.843, 0.098, 0.129), 0.9);
+                    }
+                    gl_FragColor = vec4(col, 1.0);
                 }
             """
         }

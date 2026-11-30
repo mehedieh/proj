@@ -8,7 +8,7 @@
         <item name="android:gravity">center</item>
         <item name="android:layout_marginHorizontal">3dp</item>
         <item name="android:paddingVertical">8dp</item>
-        <item name="android:background">@drawable/bg_glass_card</item>
+        <item name="android:background">@drawable/badge</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
@@ -24,7 +24,7 @@
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">#FFFFFF</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:fontFamily">monospace</item>
         <item name="android:layout_marginTop">2dp</item>
     </style>
@@ -34,7 +34,7 @@
         <item name="android:textColor">#FFFFFF</item>
         <item name="android:textSize">13sp</item>
         <item name="android:fontFamily">monospace</item>
-        <item name="android:background">@drawable/bg_glass_pill</item>
+        <item name="android:background">@drawable/badge</item>
         <item name="android:paddingHorizontal">14dp</item>
         <item name="android:paddingVertical">8dp</item>
         <item name="android:layout_marginHorizontal">6dp</item>
@@ -48,21 +48,11 @@
         <item name="android:textSize">10sp</item>
         <item name="android:letterSpacing">0.05</item>
         <item name="android:fontFamily">monospace</item>
-        <item name="android:background">@drawable/bg_glass_pill</item>
-        <item name="android:paddingHorizontal">10dp</item>
-        <item name="android:paddingVertical">6dp</item>
+        <item name="android:background">@drawable/badge</item>
+        <item name="android:paddingHorizontal">8dp</item>
+        <item name="android:paddingVertical">5dp</item>
         <item name="android:layout_marginHorizontal">3dp</item>
         <item name="android:maxLines">1</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-    </style>
-    <style name="ZoomPill">
-        <item name="android:layout_width">44dp</item>
-        <item name="android:layout_height">30dp</item>
-        <item name="android:gravity">center</item>
-        <item name="android:textColor">#CCFFFFFF</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:fontFamily">monospace</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
@@ -76,5 +66,39 @@
         <item name="android:paddingVertical">16dp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
+    </style>
+    <!-- Nothing-inspired glass controls -->
+    <style name="GlassChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:minWidth">36dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:background">@drawable/glass_pill</item>
+        <item name="android:paddingHorizontal">11dp</item>
+        <item name="android:drawablePadding">4dp</item>
+        <item name="android:layout_marginHorizontal">3dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+    <style name="GlassRound">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">@drawable/glass_circle</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+    <style name="RoundedThumb">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+    <style name="RoundedLook">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">9dp</item>
     </style>
 </resources>

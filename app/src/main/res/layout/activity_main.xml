@@ -2,416 +2,368 @@
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#000000">
 
+    <!-- ================= top bar: glass pill of quick toggles + settings ================= -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="10dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="8dp"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:scrollbars="none"
+            android:overScrollMode="never">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView android:id="@+id/flashChip" style="@style/GlassChip"
+                    android:drawableStart="@drawable/ic_flash_off" android:text="OFF"
+                    android:contentDescription="Flash" />
+                <TextView android:id="@+id/timerChip" style="@style/GlassChip"
+                    android:drawableStart="@drawable/ic_timer" android:text=""
+                    android:contentDescription="Self-timer" />
+                <TextView android:id="@+id/gridChip" style="@style/GlassChip"
+                    android:drawableStart="@drawable/ic_grid" android:text=""
+                    android:contentDescription="Grid" />
+                <TextView android:id="@+id/aspectChip" style="@style/GlassChip" android:text="4:3" />
+                <TextView android:id="@+id/resChip" style="@style/GlassChip" android:text="12MP" />
+                <TextView android:id="@+id/rawChip" style="@style/GlassChip" android:text="RAW" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <ImageView
+            android:id="@+id/settingsBtn"
+            style="@style/GlassRound"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:src="@drawable/ic_settings"
+            android:contentDescription="Settings" />
+    </LinearLayout>
+
+    <!-- ================= viewfinder ================= -->
     <com.mehedi.fndrcam.CameraGLView
         android:id="@+id/cameraView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toBottomOf="parent" />
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintTop_toBottomOf="@id/topBar"
+        app:layout_constraintBottom_toTopOf="@id/deck"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- grid, level, focus box (does not take touches) -->
+    <!-- grid, level, focus ring, rounded corners (does not take touches) -->
     <com.mehedi.fndrcam.OverlayView
         android:id="@+id/overlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toBottomOf="parent" />
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintTop_toTopOf="@id/cameraView"
+        app:layout_constraintBottom_toBottomOf="@id/cameraView"
+        app:layout_constraintStart_toStartOf="@id/cameraView"
+        app:layout_constraintEnd_toEndOf="@id/cameraView" />
 
     <!-- shutter blink -->
     <View
         android:id="@+id/shutterBlink"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
         android:background="#000000"
         android:alpha="0"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toBottomOf="parent" />
+        app:layout_constraintTop_toTopOf="@id/cameraView"
+        app:layout_constraintBottom_toBottomOf="@id/cameraView"
+        app:layout_constraintStart_toStartOf="@id/cameraView"
+        app:layout_constraintEnd_toEndOf="@id/cameraView" />
 
-    <!-- centre crosshair -->
-    <ImageView
-        android:layout_width="22dp"
-        android:layout_height="22dp"
-        android:src="@drawable/crosshair"
-        android:importantForAccessibility="no"
-        app:tint="#80FFFFFF"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
-
-    <!-- top row: Nothing OS glass brand pill + aspect -->
+    <!-- frame-relative overlays are positioned in code to sit inside the visible frame -->
     <LinearLayout
-        android:id="@+id/brandPill"
+        android:id="@+id/statusBox"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_glass_pill"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp"
-        android:layout_marginStart="14dp"
-        android:layout_marginTop="14dp"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
+        android:orientation="vertical"
+        android:layout_marginStart="18dp"
+        android:layout_marginTop="16dp"
+        app:layout_constraintTop_toTopOf="@id/cameraView"
+        app:layout_constraintStart_toStartOf="@id/cameraView">
 
-        <View
-            android:layout_width="6dp"
-            android:layout_height="6dp"
-            android:layout_marginEnd="7dp"
-            android:background="@drawable/bg_glass_circle"
-            android:backgroundTint="#D71921" />
+        <com.mehedi.fndrcam.DotMatrixView
+            android:id="@+id/shotsLeft"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
 
         <TextView
-            android:id="@+id/brand"
+            android:id="@+id/shotsLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/brand"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
+            android:layout_marginTop="3dp"
+            android:text="SHOTS LEFT"
+            android:textColor="#8CFFFFFF"
+            android:textSize="8sp"
             android:letterSpacing="0.2"
             android:fontFamily="monospace" />
-    </LinearLayout>
 
-    <TextView
-        android:id="@+id/aspectBadge"
-        style="@style/Chip"
-        android:text="4:3"
-        android:layout_marginEnd="14dp"
-        android:layout_marginTop="14dp"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
-
-    <!-- second row: scrollable glass pro chips -->
-    <HorizontalScrollView
-        android:id="@+id/chipScroll"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none"
-        android:layout_marginTop="10dp"
-        app:layout_constraintTop_toBottomOf="@id/brandPill">
-
-        <LinearLayout
-            android:id="@+id/chipRow"
+        <TextView
+            android:id="@+id/savingLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="12dp">
+            android:layout_marginTop="6dp"
+            android:text="DEVELOPING"
+            android:textColor="@color/accent"
+            android:textSize="9sp"
+            android:letterSpacing="0.15"
+            android:fontFamily="monospace"
+            android:visibility="gone" />
+    </LinearLayout>
 
-            <TextView android:id="@+id/resChip" style="@style/Chip" android:text="12MP" />
-            <TextView android:id="@+id/rawChip" style="@style/Chip" android:text="RAW OFF" />
-            <TextView android:id="@+id/flashChip" style="@style/Chip" android:text="FLASH OFF" />
-            <TextView android:id="@+id/timerChip" style="@style/Chip" android:text="TIMER OFF" />
-            <TextView android:id="@+id/gridChip" style="@style/Chip" android:text="GRID" />
-            <TextView android:id="@+id/adjChip" style="@style/Chip" android:text="ADJ" />
-        </LinearLayout>
-    </HorizontalScrollView>
+    <com.mehedi.fndrcam.HistogramView
+        android:id="@+id/histogram"
+        android:layout_width="84dp"
+        android:layout_height="30dp"
+        android:layout_marginEnd="18dp"
+        android:layout_marginTop="18dp"
+        app:layout_constraintTop_toTopOf="@id/cameraView"
+        app:layout_constraintEnd_toEndOf="@id/cameraView" />
 
     <TextView
-        android:id="@+id/savingLabel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="DEVELOPING…"
-        android:textColor="#D71921"
-        android:textSize="11sp"
-        android:letterSpacing="0.15"
-        android:fontFamily="monospace"
-        android:background="@drawable/bg_glass_pill"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="4dp"
-        android:layout_marginTop="8dp"
+        android:id="@+id/afBadge"
+        style="@style/GlassChip"
+        android:layout_height="28dp"
+        android:textSize="10sp"
+        android:text="AE/AF LOCK"
+        android:drawableEnd="@drawable/ic_close"
         android:visibility="gone"
-        app:layout_constraintTop_toBottomOf="@id/chipScroll"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
+        android:layout_marginTop="14dp"
+        app:layout_constraintTop_toTopOf="@id/cameraView"
+        app:layout_constraintStart_toStartOf="@id/cameraView"
+        app:layout_constraintEnd_toEndOf="@id/cameraView" />
 
-    <!-- self-timer countdown -->
-    <TextView
+    <com.mehedi.fndrcam.DotMatrixView
         android:id="@+id/countdownText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textColor="#FFFFFF"
-        android:textSize="96sp"
-        android:fontFamily="sans-serif-light"
         android:visibility="gone"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
+        app:layout_constraintTop_toTopOf="@id/cameraView"
+        app:layout_constraintBottom_toBottomOf="@id/cameraView"
+        app:layout_constraintStart_toStartOf="@id/cameraView"
+        app:layout_constraintEnd_toEndOf="@id/cameraView" />
 
-    <!-- live zoom readout pill -->
-    <TextView
-        android:id="@+id/zoomLabel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="1.0×"
-        android:textColor="#FFFFFF"
-        android:textSize="12sp"
-        android:fontFamily="monospace"
-        android:background="@drawable/bg_glass_pill"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="5dp"
-        android:alpha="0"
-        android:layout_marginBottom="8dp"
-        app:layout_constraintBottom_toTopOf="@id/adjustDrawer"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
-
-    <!-- expandable live adjustments glass drawer (Zoom, EV, Look Strength) -->
+    <!-- zoom stops (.6 / 1 / 2 / 5), built in code from the phone's lenses -->
     <LinearLayout
-        android:id="@+id/adjustDrawer"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="14dp"
-        android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_glass_card"
-        android:orientation="vertical"
-        android:padding="14dp"
-        android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@id/zoomBar"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent">
-
-        <!-- Fine Zoom -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-            <TextView
-                android:layout_width="48dp"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:text="ZOOM"
-                android:textColor="#99FFFFFF"
-                android:textSize="10sp" />
-            <SeekBar
-                android:id="@+id/seekZoom"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="1000"
-                android:progressTint="#FFFFFF"
-                android:thumbTint="#D71921" />
-            <TextView
-                android:id="@+id/tvZoomVal"
-                android:layout_width="46dp"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:gravity="end"
-                android:text="1.0×"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- Live EV -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-            <TextView
-                android:layout_width="48dp"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:text="EV"
-                android:textColor="#99FFFFFF"
-                android:textSize="10sp" />
-            <SeekBar
-                android:id="@+id/seekEv"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:progressTint="#D71921"
-                android:thumbTint="#FFFFFF" />
-            <TextView
-                android:id="@+id/evValue"
-                android:layout_width="46dp"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:gravity="end"
-                android:text="EV 0"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- LUT / Look Strength -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-            <TextView
-                android:layout_width="48dp"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:text="LOOK"
-                android:textColor="#99FFFFFF"
-                android:textSize="10sp" />
-            <SeekBar
-                android:id="@+id/seekLutStrength"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="100"
-                android:progress="100"
-                android:progressTint="#FFFFFF"
-                android:thumbTint="#FFFFFF" />
-            <TextView
-                android:id="@+id/tvLutVal"
-                android:layout_width="46dp"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:gravity="end"
-                android:text="100%"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- floating Nothing OS zoom preset pill bar -->
-    <LinearLayout
-        android:id="@+id/zoomBar"
+        android:id="@+id/zoomRow"
         android:layout_width="wrap_content"
-        android:layout_height="38dp"
-        android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_glass_pill"
+        android:layout_height="44dp"
+        android:orientation="horizontal"
         android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingHorizontal="5dp"
-        app:layout_constraintBottom_toTopOf="@id/cellRow"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent">
+        android:background="@drawable/glass_pill"
+        android:paddingHorizontal="4dp"
+        android:layout_marginBottom="16dp"
+        app:layout_constraintBottom_toBottomOf="@id/cameraView"
+        app:layout_constraintStart_toStartOf="@id/cameraView"
+        app:layout_constraintEnd_toEndOf="@id/cameraView" />
 
-        <TextView android:id="@+id/zoom06" style="@style/ZoomPill" android:text=".6×" />
-        <TextView
-            android:id="@+id/zoom1"
-            style="@style/ZoomPill"
-            android:text="1×"
-            android:background="@drawable/bg_glass_pill_active"
-            android:textColor="#000000" />
-        <TextView android:id="@+id/zoom2" style="@style/ZoomPill" android:text="2×" />
-        <TextView android:id="@+id/zoom5" style="@style/ZoomPill" android:text="5×" />
-    </LinearLayout>
-
-    <!-- glass control cells -->
+    <!-- ================= control deck ================= -->
     <LinearLayout
-        android:id="@+id/cellRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:baselineAligned="false"
-        android:paddingHorizontal="10dp"
-        android:paddingBottom="10dp"
-        app:layout_constraintBottom_toTopOf="@id/bottomBar">
-
-        <LinearLayout style="@style/Cell" android:id="@+id/cellLens">
-            <TextView style="@style/CellLabel" android:text="LENS" />
-            <TextView style="@style/CellValue" android:id="@+id/lensValue" android:text="MAIN" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/Cell" android:id="@+id/cellSpeed">
-            <TextView style="@style/CellLabel" android:text="SPEED" />
-            <TextView style="@style/CellValue" android:id="@+id/speedValue" android:text="AUTO" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/Cell" android:id="@+id/cellIso">
-            <TextView style="@style/CellLabel" android:text="ISO" />
-            <TextView style="@style/CellValue" android:id="@+id/isoValue" android:text="AUTO" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/Cell" android:id="@+id/cellMode">
-            <TextView style="@style/CellLabel" android:text="MODE" />
-            <TextView style="@style/CellValue" android:id="@+id/modeValue" android:text="P" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/Cell" android:id="@+id/cellPreset">
-            <TextView style="@style/CellLabel" android:text="PRESET" />
-            <TextView style="@style/CellValue" android:id="@+id/presetValue" android:text="NATURAL" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- floating glass bottom dock: gallery, shutter, EV -/+ -->
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:id="@+id/bottomBar"
+        android:id="@+id/deck"
         android:layout_width="0dp"
-        android:layout_height="104dp"
-        android:layout_marginHorizontal="14dp"
-        android:layout_marginBottom="18dp"
-        android:background="@drawable/bg_glass_card"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="8dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <ImageView
-            android:id="@+id/galleryThumb"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:scaleType="centerCrop"
-            android:background="@drawable/bg_glass_circle"
-            android:src="@drawable/ic_gallery"
-            android:contentDescription="Gallery"
-            android:layout_marginStart="20dp"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintStart_toStartOf="parent" />
+        <!-- live readout: ISO / shutter / WB / focus + exposure scale -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="26dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="8dp">
 
-        <FrameLayout
-            android:id="@+id/shutterButton"
-            android:layout_width="74dp"
-            android:layout_height="74dp"
-            android:contentDescription="Shutter"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintEnd_toEndOf="parent">
+            <TextView
+                android:id="@+id/infoText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="ISO —   —   AWB   AF"
+                android:textColor="#D9FFFFFF"
+                android:textSize="10sp"
+                android:letterSpacing="0.06"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:ellipsize="end" />
 
-            <View
+            <com.mehedi.fndrcam.ExposureScaleView
+                android:id="@+id/evScale"
+                android:layout_width="132dp"
+                android:layout_height="24dp" />
+        </LinearLayout>
+
+        <!-- glass panel: mode tabs + dial / WB pad / look strip -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/glass_panel"
+            android:layout_marginTop="4dp"
+            android:paddingVertical="6dp">
+
+            <LinearLayout
+                android:id="@+id/tabRow"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@drawable/shutter_nothing" />
+                android:layout_height="40dp"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp" />
 
-            <View
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:layout_gravity="center"
-                android:background="@drawable/bg_glass_circle"
-                android:backgroundTint="#D71921" />
-        </FrameLayout>
+            <FrameLayout
+                android:id="@+id/controlArea"
+                android:layout_width="match_parent"
+                android:layout_height="100dp"
+                android:layout_marginTop="2dp">
 
-        <TextView
-            android:id="@+id/evMinus"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:text="−"
-            android:gravity="center"
-            android:textColor="#FFFFFF"
-            android:textSize="20sp"
-            android:background="@drawable/bg_glass_circle"
-            android:layout_marginEnd="8dp"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@id/evPlus" />
+                <com.mehedi.fndrcam.RulerDial
+                    android:id="@+id/dial"
+                    android:layout_width="match_parent"
+                    android:layout_height="68dp"
+                    android:layout_gravity="center" />
 
-        <TextView
-            android:id="@+id/evPlus"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:text="+"
-            android:gravity="center"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:background="@drawable/bg_glass_circle"
-            android:layout_marginEnd="20dp"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent" />
-    </androidx.constraintlayout.widget.ConstraintLayout>
+                <com.mehedi.fndrcam.WbPadView
+                    android:id="@+id/wbPad"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_marginHorizontal="10dp"
+                    android:layout_marginVertical="4dp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/wbLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|center_horizontal"
+                    android:layout_marginTop="10dp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.12"
+                    android:fontFamily="monospace"
+                    android:shadowColor="#AA000000"
+                    android:shadowRadius="4"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/lookStrip"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="8dp"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- gallery · look · shutter · flip -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="96dp"
+            android:layout_marginTop="4dp">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/galleryThumb"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:layout_marginStart="10dp"
+                android:background="#1AFFFFFF"
+                android:padding="1dp"
+                android:scaleType="centerCrop"
+                android:contentDescription="Gallery"
+                app:strokeColor="#40FFFFFF"
+                app:strokeWidth="1dp"
+                app:shapeAppearanceOverlay="@style/RoundedThumb"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent" />
+
+            <ImageView
+                android:id="@+id/lookBtn"
+                style="@style/GlassRound"
+                android:layout_marginStart="14dp"
+                android:src="@drawable/ic_film"
+                android:contentDescription="Looks"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toEndOf="@id/galleryThumb" />
+
+            <FrameLayout
+                android:id="@+id/shutterButton"
+                android:layout_width="82dp"
+                android:layout_height="82dp"
+                android:background="@drawable/shutter_ring"
+                android:contentDescription="Shutter"
+                android:clickable="true"
+                android:focusable="true"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent">
+
+                <View
+                    android:id="@+id/shutterCore"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/shutter_core" />
+
+                <View
+                    android:id="@+id/shutterDot"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/dot_red" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/lookName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="14dp"
+                android:text="NATURAL"
+                android:textColor="#B3FFFFFF"
+                android:textSize="9sp"
+                android:letterSpacing="0.15"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:maxWidth="66dp"
+                android:ellipsize="end"
+                android:gravity="end"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/flipBtn" />
+
+            <ImageView
+                android:id="@+id/flipBtn"
+                style="@style/GlassRound"
+                android:layout_marginEnd="10dp"
+                android:src="@drawable/ic_flip"
+                android:contentDescription="Switch camera"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+    </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -5,41 +5,61 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 
 /**
- * Draws on top of the viewfinder without taking touches: rule-of-thirds grid,
- * a horizon level, and the tap-to-focus box. Uses the same frame maths as the renderer.
+ * Draws on top of the viewfinder without taking touches: framing grids, a horizon level, the
+ * focus ring, and the rounded corners of the frame. Uses the same frame maths as the renderer.
  */
 class OverlayView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
+    companion object {
+        const val GRID_OFF = 0
+        const val GRID_THIRDS = 1
+        const val GRID_QUARTERS = 2
+        const val GRID_GOLDEN = 3
+        val GRID_NAMES = listOf("OFF", "3×3", "4×4", "GOLDEN")
+    }
+
     private var aspectShort = 3
     private var aspectLong = 4
     private val frame = RectF()
+    private val corners = Path()
 
-    var gridOn = false
+    var grid = GRID_OFF
+        set(value) { field = value; invalidate() }
+    var levelOn = true
         set(value) { field = value; invalidate() }
 
     private var levelDeg = 0f
     private var focusX = -1f
     private var focusY = -1f
     private var focusAlpha = 0f
+    private var focusScale = 1f
+    private var focusLocked = false
     private var focusAnim: ValueAnimator? = null
 
-    private val accent = Color.parseColor("#C6F432")
+    private val accent = Color.parseColor("#D71921")
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#55FFFFFF"); strokeWidth = dp(1f)
+        color = Color.argb(80, 255, 255, 255); strokeWidth = dp(0.8f)
     }
     private val levelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = dp(1.5f); strokeCap = Paint.Cap.ROUND
     }
-    private val focusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = dp(1.5f); color = accent
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = dp(1.4f); color = Color.WHITE
+    }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+    private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(150, 255, 255, 255); strokeWidth = dp(1f); strokeCap = Paint.Cap.ROUND
     }
 
     fun setAspect(shortSide: Int, longSide: Int) {
@@ -51,18 +71,29 @@ class OverlayView @JvmOverloads constructor(
 
     /** Degrees the phone is tilted away from level (-45..45). */
     fun setLevel(deg: Float) {
-        if (abs(deg - levelDeg) > 0.2f) { levelDeg = deg; if (gridOn) invalidate() }
+        if (abs(deg - levelDeg) > 0.2f) { levelDeg = deg; if (levelOn) invalidate() }
     }
 
-    fun showFocus(x: Float, y: Float) {
-        focusX = x; focusY = y
+    fun showFocus(x: Float, y: Float, locked: Boolean) {
+        focusX = x; focusY = y; focusLocked = locked
         focusAnim?.cancel()
-        // bright, then settle to a dim box that shows focus is locked there
-        focusAnim = ValueAnimator.ofFloat(1f, 1f, 0.35f).apply {
-            duration = 1600
-            addUpdateListener { focusAlpha = it.animatedValue as Float; invalidate() }
+        // ring shrinks onto the point, stays bright, then settles dim to show focus is held there
+        focusAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1800
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                focusScale = if (t < 0.15f) 1.5f - t / 0.15f * 0.5f else 1f
+                focusAlpha = if (t < 0.6f) 1f else 1f - (t - 0.6f) / 0.4f * 0.6f
+                invalidate()
+            }
             start()
         }
+    }
+
+    /** Marks the current focus point as found (solid) or not. */
+    fun setFocusLocked(locked: Boolean) {
+        if (focusLocked != locked) { focusLocked = locked; invalidate() }
     }
 
     fun hideFocus() {
@@ -84,30 +115,65 @@ class OverlayView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         computeFrame()
-        if (gridOn) {
-            val w3 = frame.width() / 3f
-            val h3 = frame.height() / 3f
-            for (i in 1..2) {
-                canvas.drawLine(frame.left + w3 * i, frame.top, frame.left + w3 * i, frame.bottom, gridPaint)
-                canvas.drawLine(frame.left, frame.top + h3 * i, frame.right, frame.top + h3 * i, gridPaint)
-            }
-            // level: two short arms around the centre that rotate with the horizon
-            val cx = frame.centerX()
-            val cy = frame.centerY()
-            val half = frame.width() * 0.16f
-            val gap = dp(22f)
+        when (grid) {
+            GRID_THIRDS -> lines(canvas, floatArrayOf(1 / 3f, 2 / 3f))
+            GRID_QUARTERS -> lines(canvas, floatArrayOf(0.25f, 0.5f, 0.75f))
+            GRID_GOLDEN -> lines(canvas, floatArrayOf(0.382f, 0.618f))
+        }
+
+        val cx = frame.centerX()
+        val cy = frame.centerY()
+        // centre cross, small
+        val c = dp(6f)
+        canvas.drawLine(cx - c, cy, cx + c, cy, crossPaint)
+        canvas.drawLine(cx, cy - c, cx, cy + c, crossPaint)
+
+        if (levelOn) {
+            // level: two arms around the centre that rotate with the horizon, red when level
+            val half = frame.width() * 0.17f
+            val gap = dp(20f)
             val level = abs(levelDeg) < 1f
-            levelPaint.color = if (level) accent else Color.parseColor("#CCFFFFFF")
+            levelPaint.color = if (level) accent else Color.argb(190, 255, 255, 255)
             canvas.save()
             canvas.rotate(-levelDeg, cx, cy)
             canvas.drawLine(cx - half, cy, cx - gap, cy, levelPaint)
             canvas.drawLine(cx + gap, cy, cx + half, cy, levelPaint)
             canvas.restore()
         }
+
         if (focusAlpha > 0f && focusX >= 0f) {
-            focusPaint.alpha = (focusAlpha * 255).toInt().coerceIn(0, 255)
-            val s = dp(34f)
-            canvas.drawRect(focusX - s, focusY - s, focusX + s, focusY + s, focusPaint)
+            val a = (focusAlpha * 255).toInt().coerceIn(0, 255)
+            ring.alpha = a
+            ring.color = if (focusLocked) accent else Color.WHITE
+            ring.alpha = a
+            val r = dp(30f) * focusScale
+            canvas.drawCircle(focusX, focusY, r, ring)
+            dot.alpha = a
+            canvas.drawCircle(focusX, focusY, dp(2.5f), dot)
+            // four ticks on the ring, like a lens mount
+            for (i in 0 until 4) {
+                canvas.save()
+                canvas.rotate(i * 90f, focusX, focusY)
+                canvas.drawLine(focusX, focusY - r - dp(5f), focusX, focusY - r + dp(1f), ring)
+                canvas.restore()
+            }
+        }
+
+        // rounded corners of the frame
+        val rad = dp(22f)
+        corners.reset()
+        corners.fillType = Path.FillType.EVEN_ODD
+        corners.addRect(frame, Path.Direction.CW)
+        corners.addRoundRect(frame, rad, rad, Path.Direction.CW)
+        canvas.drawPath(corners, mask)
+    }
+
+    private fun lines(canvas: Canvas, at: FloatArray) {
+        for (f in at) {
+            val x = frame.left + frame.width() * f
+            val y = frame.top + frame.height() * f
+            canvas.drawLine(x, frame.top, x, frame.bottom, gridPaint)
+            canvas.drawLine(frame.left, y, frame.right, y, gridPaint)
         }
     }
 
