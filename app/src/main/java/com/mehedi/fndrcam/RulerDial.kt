@@ -66,6 +66,22 @@ class RulerDial @JvmOverloads constructor(
     /** Value readout above the ticks. */
     var showReadout = true
         set(value) { field = value; invalidate() }
+    /** Draw the centre mark as a small triangle under the ticks instead of a needle line. */
+    var pointer = false
+        set(value) { field = value; invalidate() }
+    /** Monospaced readout and labels. */
+    var mono = false
+        set(value) {
+            field = value
+            val tf = if (value) Typeface.MONOSPACE else Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+            labelPaint.typeface = tf
+            readoutPaint.typeface = if (value) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            readoutPaint.letterSpacing = if (value) 0f else 0.08f
+            invalidate()
+        }
+    /** Readout colour when [pointer] is on (the pointer keeps [accent]). */
+    var readoutColor: Int? = null
+    private val tri = android.graphics.Path()
     /** Labels under major ticks. */
     var showLabels = true
         set(value) { field = value; invalidate() }
@@ -221,13 +237,13 @@ class RulerDial @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         val cx = w / 2f
-        val labelsH = if (showLabels) 13f * density else 2f * density
+        val labelsH = if (showLabels) 13f * density else if (pointer) 9f * density else 2f * density
         val tickBase = h - labelsH
         val top = if (showReadout) 24f * density else 4f * density
 
         if (showReadout) {
             val text = readoutOverride ?: labelOf(index)
-            readoutPaint.color = if (dimmed) Color.argb(150, 255, 255, 255) else accent
+            readoutPaint.color = if (dimmed) Color.argb(150, 255, 255, 255) else (readoutColor ?: accent)
             canvas.drawText(text, cx, 17f * density, readoutPaint)
         }
 
@@ -249,8 +265,16 @@ class RulerDial @JvmOverloads constructor(
                 canvas.drawText(major, x, h - 2f * density, labelPaint)
             }
         }
-        // centre needle with a small marker on top
         needle.alpha = if (dimmed) 150 else 255
+        if (pointer) {
+            val s = 4.5f * density
+            val y = tickBase + 2f * density
+            tri.reset()
+            tri.moveTo(cx, y); tri.lineTo(cx - s, y + s * 1.3f); tri.lineTo(cx + s, y + s * 1.3f); tri.close()
+            canvas.drawPath(tri, needle)
+            return
+        }
+        // centre needle with a small marker on top
         canvas.drawLine(cx, top, cx, tickBase + 1f * density, needle)
         canvas.drawCircle(cx, top, 2.6f * density, needle)
     }

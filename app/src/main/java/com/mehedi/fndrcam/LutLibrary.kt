@@ -4,11 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
-import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
-import java.io.InputStreamReader
 import java.util.Locale
 
 /**
@@ -65,9 +63,31 @@ object LutLibrary {
             Look("noir", "MONO NOIR", "NOIR", "asset:mono_noir_lut.png", false, c("#2B2B2B"),
                 FxParams(grain = 0.3f, vignette = 0.3f)),
             Look("classic", "MONO CLASSIC", "CLASSIC", "asset:mono_classic_lut.png", false, c("#6E6E6E"),
-                FxParams(grain = 0.25f))
+                FxParams(grain = 0.25f)),
+            Look("sage100", "SAGE 100", "SAGE", "asset:sage100_lut.png", false, c("#7A9471"),
+                FxParams(grain = 0.15f)),
+            Look("rose250", "ROSE 250", "ROSE", "asset:rose250_lut.png", false, c("#D98BA0"),
+                FxParams(grain = 0.2f, halation = 0.15f)),
+            Look("night_tungsten", "NIGHT TUNGSTEN", "NIGHT", "asset:night_tungsten_lut.png", false, c("#3B5BA8"),
+                FxParams(grain = 0.35f, halation = 0.45f, bloom = 0.1f)),
+            Look("faded_print", "FADED PRINT", "FADED", "asset:faded_print_lut.png", false, c("#B7A68C"),
+                FxParams(grain = 0.25f, border = Borders.PRINT)),
+            Look("high_noon", "HIGH NOON", "NOON", "asset:high_noon_lut.png", false, c("#2D8BD8")),
+            Look("copper", "COPPER", "COPPER", "asset:copper_lut.png", false, c("#B86B3C"),
+                FxParams(grain = 0.2f, vignette = 0.2f)),
+            Look("bleach", "BLEACH BYPASS", "BLEACH", "asset:bleach_lut.png", false, c("#8E9490"),
+                FxParams(grain = 0.3f)),
+            Look("silver1600", "SILVER 1600", "S1600", "asset:silver1600_lut.png", false, c("#5C5C5C"),
+                FxParams(grain = 0.6f, grainSize = 0.55f)),
+            Look("sepia", "SEPIA PRINT", "SEPIA", "asset:sepia_lut.png", false, c("#A07850"),
+                FxParams(grain = 0.25f, vignette = 0.2f, border = Borders.PRINT)),
+            Look(EMBER_ID, "EMBER PROCESSION", "EMBER", "cube-asset:luts/ember_procession.cube", false, c("#C2532B"),
+                FxParams(grain = 0.15f, grainSize = 0.2f, grainBlur = 0.5f))
         )
     }
+
+    /** Your bundled LUT; a low-key warm festival grade (sRGB/Rec.709 in, Rec.709 out). */
+    const val EMBER_ID = "ember_procession"
 
     private fun dir(ctx: Context): File = File(ctx.filesDir, DIR).also { it.mkdirs() }
 
@@ -88,10 +108,27 @@ object LutLibrary {
     private fun shortName(name: String): String =
         if (name.length <= 10) name else name.take(9).trimEnd() + "…"
 
+    /** Opens the 512x512 LUT image for a look source. Bundled .cube files are converted once and cached. */
     fun open(ctx: Context, source: String): InputStream = when {
         source.startsWith("asset:") -> ctx.assets.open(source.removePrefix("asset:"))
         source.startsWith("file:") -> File(source.removePrefix("file:")).inputStream()
+        source.startsWith("cube-asset:") -> cachedCube(ctx, source.removePrefix("cube-asset:")).inputStream()
         else -> throw IllegalArgumentException("Unknown LUT source")
+    }
+
+    private val cubeLock = Any()
+
+    private fun cachedCube(ctx: Context, asset: String): File = synchronized(cubeLock) {
+        val dir = File(ctx.filesDir, "lutcache").also { it.mkdirs() }
+        val out = File(dir, asset.replace('/', '_') + ".v1.png")
+        if (out.exists() && out.length() > 0) return out
+        val cube = ctx.assets.open(asset).use { com.mehedi.fndrcam.editor.CubeParser.parse(it) }
+        val bmp = toLutBitmap(cube)
+        val tmp = File(dir, out.name + ".tmp")
+        FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
+        tmp.renameTo(out)
+        out
     }
 
     fun delete(ctx: Context, look: Look): Boolean {
@@ -110,7 +147,11 @@ object LutLibrary {
     fun importCube(ctx: Context, uri: Uri): Look {
         val displayName = queryName(ctx, uri)
         val stream = ctx.contentResolver.openInputStream(uri) ?: throw ImportException("Could not open the file")
-        val cube = stream.use { parseCube(it) }
+        val cube = try {
+            stream.use { com.mehedi.fndrcam.editor.CubeParser.parse(it) }
+        } catch (e: com.mehedi.fndrcam.editor.CubeParser.CubeException) {
+            throw ImportException(e.message ?: "Not a valid .cube LUT")
+        }
 
         val title = (cube.title ?: displayName?.substringBeforeLast('.') ?: "CUSTOM")
         val clean = title.uppercase(Locale.US)
@@ -140,93 +181,16 @@ object LutLibrary {
         null
     }
 
-    private class Cube(
-        val size: Int,
-        val data: FloatArray,     // r fastest, then g, then b; 3 floats per entry
-        val min: FloatArray,
-        val max: FloatArray,
-        val title: String?
-    )
-
-    private fun parseCube(input: InputStream): Cube {
-        val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8), 1 shl 16)
-        var size = 0
-        var title: String? = null
-        val min = floatArrayOf(0f, 0f, 0f)
-        val max = floatArrayOf(1f, 1f, 1f)
-        var data: FloatArray? = null
-        var count = 0
-        var total = 0
-        var lineNo = 0
-        val ws = Regex("\\s+")
-
-        while (true) {
-            val raw = reader.readLine() ?: break
-            lineNo++
-            if (lineNo > 3_000_000) throw ImportException("File is too large")
-            val line = raw.trim()
-            if (line.isEmpty() || line.startsWith("#")) continue
-            val first = line[0]
-            if (first.isLetter()) {
-                val key = line.substringBefore(' ').substringBefore('\t').uppercase(Locale.US)
-                val rest = line.substring(key.length).trim()
-                when (key) {
-                    "TITLE" -> title = rest.trim('"').trim()
-                    "LUT_3D_SIZE" -> {
-                        size = rest.toIntOrNull() ?: throw ImportException("Bad LUT_3D_SIZE")
-                        if (size < 2 || size > MAX_CUBE) throw ImportException("LUT size $size is not supported (2–$MAX_CUBE)")
-                        total = size * size * size
-                        data = FloatArray(total * 3)
-                    }
-                    "LUT_1D_SIZE" -> throw ImportException("1D LUTs aren't supported, use a 3D .cube")
-                    "DOMAIN_MIN" -> readTriple(rest, ws, min)
-                    "DOMAIN_MAX" -> readTriple(rest, ws, max)
-                    "LUT_3D_INPUT_RANGE" -> {
-                        val p = rest.split(ws)
-                        val lo = p.getOrNull(0)?.toFloatOrNull()
-                        val hi = p.getOrNull(1)?.toFloatOrNull()
-                        if (lo != null && hi != null) { min.fill(lo); max.fill(hi) }
-                    }
-                    else -> { /* unknown keyword: ignore */ }
-                }
-                continue
-            }
-            val d = data ?: throw ImportException("Not a 3D .cube file (no LUT_3D_SIZE before the data)")
-            if (count >= total) continue
-            val p = line.split(ws)
-            if (p.size < 3) throw ImportException("Bad data on line $lineNo")
-            val r = p[0].toFloatOrNull()
-            val g = p[1].toFloatOrNull()
-            val b = p[2].toFloatOrNull()
-            if (r == null || g == null || b == null) throw ImportException("Bad number on line $lineNo")
-            val i = count * 3
-            d[i] = r; d[i + 1] = g; d[i + 2] = b
-            count++
-        }
-        val d = data ?: throw ImportException("Not a 3D .cube file")
-        if (count < total) throw ImportException("LUT is incomplete ($count of $total entries)")
-        for (c in 0..2) if (max[c] <= min[c]) throw ImportException("Bad DOMAIN_MIN / DOMAIN_MAX")
-        return Cube(size, d, min, max, title)
-    }
-
-    private fun readTriple(s: String, ws: Regex, into: FloatArray) {
-        val p = s.split(ws)
-        for (i in 0..2) p.getOrNull(i)?.toFloatOrNull()?.let { into[i] = it }
-    }
-
-    /** Resample the cube to 64^3 (trilinear) and lay it out as 8x8 tiles of 64x64 (tile = blue). */
-    private fun toLutBitmap(c: Cube): Bitmap {
+    /** Resamples a parsed cube onto the app's 64^3 grid, laid out as 8x8 tiles of 64x64 (tile = blue). */
+    fun toLutBitmap(c: com.mehedi.fndrcam.editor.CubeData): Bitmap {
         val px = IntArray(512 * 512)
-        val n = c.size
-        val nm1 = (n - 1).toFloat()
         val out = FloatArray(3)
         for (b in 0 until N) {
-            val bn = norm(b, 2, c)
+            val bv = b / (N - 1f)
             for (g in 0 until N) {
-                val gn = norm(g, 1, c)
+                val gv = g / (N - 1f)
                 for (r in 0 until N) {
-                    val rn = norm(r, 0, c)
-                    sample(c, rn * nm1, gn * nm1, bn * nm1, out)
+                    c.sample(r / (N - 1f), gv, bv, out)
                     val x = (b % 8) * N + r
                     val y = (b / 8) * N + g
                     px[y * 512 + x] = (0xFF shl 24) or (to8(out[0]) shl 16) or (to8(out[1]) shl 8) or to8(out[2])
@@ -236,36 +200,5 @@ object LutLibrary {
         return Bitmap.createBitmap(px, 512, 512, Bitmap.Config.ARGB_8888)
     }
 
-    /** Our grid value (0..1) expressed in the cube's input domain, as 0..1 along that axis. */
-    private fun norm(i: Int, ch: Int, c: Cube): Float {
-        val v = i / (N - 1).toFloat()
-        return ((v - c.min[ch]) / (c.max[ch] - c.min[ch])).coerceIn(0f, 1f)
-    }
-
     private fun to8(v: Float): Int = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-
-    private fun sample(c: Cube, x: Float, y: Float, z: Float, out: FloatArray) {
-        val n = c.size
-        val x0 = x.toInt().coerceIn(0, n - 2)
-        val y0 = y.toInt().coerceIn(0, n - 2)
-        val z0 = z.toInt().coerceIn(0, n - 2)
-        val fx = (x - x0).coerceIn(0f, 1f)
-        val fy = (y - y0).coerceIn(0f, 1f)
-        val fz = (z - z0).coerceIn(0f, 1f)
-        val d = c.data
-        fun idx(r: Int, g: Int, b: Int) = ((b * n + g) * n + r) * 3
-        val i000 = idx(x0, y0, z0); val i100 = idx(x0 + 1, y0, z0)
-        val i010 = idx(x0, y0 + 1, z0); val i110 = idx(x0 + 1, y0 + 1, z0)
-        val i001 = idx(x0, y0, z0 + 1); val i101 = idx(x0 + 1, y0, z0 + 1)
-        val i011 = idx(x0, y0 + 1, z0 + 1); val i111 = idx(x0 + 1, y0 + 1, z0 + 1)
-        for (k in 0..2) {
-            val a = d[i000 + k] + (d[i100 + k] - d[i000 + k]) * fx
-            val bb = d[i010 + k] + (d[i110 + k] - d[i010 + k]) * fx
-            val cc = d[i001 + k] + (d[i101 + k] - d[i001 + k]) * fx
-            val dd = d[i011 + k] + (d[i111 + k] - d[i011 + k]) * fx
-            val e = a + (bb - a) * fy
-            val f = cc + (dd - cc) * fy
-            out[k] = e + (f - e) * fz
-        }
-    }
 }

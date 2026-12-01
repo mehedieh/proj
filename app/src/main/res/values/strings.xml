@@ -6,4 +6,12 @@
     <string name="github_handle">MEHEDIEH</string>
     <string name="instagram_url">https://instagram.com/mehedhk</string>
     <string name="instagram_handle">@MEHEDHK</string>
+    <!-- Buy me a coffee (bKash) -->
+    <string name="coffee_title">Buy me a coffee</string>
+    <string name="coffee_thanks">CKMRA is free, offline and ad-free. If it made your photos better, a coffee keeps it going. Thank you!</string>
+    <string name="coffee_via">Send via bKash</string>
+    <string name="bkash_number">+8801799453540</string>
+    <string name="coffee_copy">Copy number</string>
+    <string name="coffee_copied">Number copied</string>
+    <string name="coffee_close">Close</string>
 </resources>

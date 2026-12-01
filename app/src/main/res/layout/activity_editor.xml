@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photo editor. Photo full-bleed behind everything; matte controls float over it. See DESIGN.md. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <com.mehedi.fndrcam.editor.gl.EditorGLView
+        android:id="@+id/glView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="Photo. Pinch to zoom, double tap for 100 percent, press and hold to see the original." />
+
+    <com.mehedi.fndrcam.editor.ui.ShimmerView
+        android:id="@+id/shimmer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="120dp"
+        android:layout_marginBottom="320dp"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/errorText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:padding="32dp"
+        android:textColor="#E6FFFFFF"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <!-- top bar -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="6dp">
+
+        <com.mehedi.fndrcam.editor.ui.MatteIconButton
+            android:id="@+id/backBtn"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:src="@drawable/ic_e_back"
+            android:contentDescription="Back" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/fileName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxWidth="180dp"
+                    android:ellipsize="middle"
+                    android:maxLines="1"
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="13sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:shadowColor="#99000000"
+                    android:shadowRadius="4" />
+
+                <TextView
+                    android:id="@+id/rawBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/badge"
+                    android:paddingHorizontal="5dp"
+                    android:paddingVertical="1dp"
+                    android:text="RAW"
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="9sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/dateText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="#8CFFFFFF"
+                android:textSize="11sp"
+                android:shadowColor="#99000000"
+                android:shadowRadius="4" />
+        </LinearLayout>
+
+        <com.mehedi.fndrcam.editor.ui.MatteIconButton
+            android:id="@+id/historyBtn"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:src="@drawable/ic_e_history"
+            android:contentDescription="History" />
+
+        <com.mehedi.fndrcam.editor.ui.MatteIconButton
+            android:id="@+id/infoBtn"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:src="@drawable/ic_e_info"
+            android:contentDescription="Info" />
+
+        <com.mehedi.fndrcam.editor.ui.MatteIconButton
+            android:id="@+id/shareBtn"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:src="@drawable/ic_e_share"
+            android:contentDescription="Export and share" />
+    </LinearLayout>
+
+    <com.mehedi.fndrcam.editor.ui.RgbHistogramView
+        android:id="@+id/histView"
+        android:layout_width="132dp"
+        android:layout_height="64dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="72dp"
+        android:layout_marginEnd="16dp"
+        android:visibility="gone" />
+
+    <com.mehedi.fndrcam.editor.ui.MatteChip
+        android:id="@+id/originalChip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="76dp"
+        android:text="ORIGINAL"
+        android:visibility="gone" />
+
+    <!-- category row + sheet (docks to the side on large screens) -->
+    <LinearLayout
+        android:id="@+id/bottomArea"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical">
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none"
+            android:overScrollMode="never">
+
+            <LinearLayout
+                android:id="@+id/categoryRow"
+                android:layout_width="wrap_content"
+                android:layout_height="56dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="10dp" />
+        </HorizontalScrollView>
+
+        <com.mehedi.fndrcam.editor.ui.MatteSheet
+            android:id="@+id/sheet"
+            android:layout_width="match_parent"
+            android:layout_height="320dp" />
+    </LinearLayout>
+</FrameLayout>

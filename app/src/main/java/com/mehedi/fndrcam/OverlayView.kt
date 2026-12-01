@@ -25,7 +25,8 @@ class OverlayView @JvmOverloads constructor(
         const val GRID_THIRDS = 1
         const val GRID_QUARTERS = 2
         const val GRID_GOLDEN = 3
-        val GRID_NAMES = listOf("OFF", "3×3", "4×4", "GOLDEN")
+        const val GRID_CROSS = 4
+        val GRID_NAMES = listOf("OFF", "3×3", "4×4", "GOLDEN", "CROSS")
     }
 
     private var aspectShort = 3
@@ -49,16 +50,19 @@ class OverlayView @JvmOverloads constructor(
     private var focusLocked = false
     private var focusAnim: ValueAnimator? = null
 
-    private val accent = Color.parseColor("#FFD23F")
+    private val accent = Color.parseColor("#B8F03C")
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(80, 255, 255, 255); strokeWidth = dp(0.8f)
     }
     private val levelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        strokeWidth = dp(1.5f); strokeCap = Paint.Cap.ROUND
+        strokeWidth = dp(2.2f); strokeCap = Paint.Cap.ROUND
     }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = dp(1.4f); color = Color.WHITE
     }
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1f) }
+    private val jointPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val arcRect = RectF()
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
     private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -126,21 +130,41 @@ class OverlayView @JvmOverloads constructor(
 
         val cx = frame.centerX()
         val cy = frame.centerY()
-        // centre cross, small
-        val c = dp(6f)
-        canvas.drawLine(cx - c, cy, cx + c, cy, crossPaint)
-        canvas.drawLine(cx, cy - c, cx, cy + c, crossPaint)
+        val ringR = frame.width() * 0.13f
+        if (grid == GRID_CROSS) {
+            // long hairline cross through the frame, open around the level ring
+            canvas.drawLine(cx, frame.top, cx, cy - ringR * 1.45f, gridPaint)
+            canvas.drawLine(cx, cy + ringR * 1.45f, cx, frame.bottom, gridPaint)
+            canvas.drawLine(frame.left, cy, cx - frame.width() * 0.22f, cy, gridPaint)
+            canvas.drawLine(cx + frame.width() * 0.22f, cy, frame.right, cy, gridPaint)
+        } else if (!levelOn) {
+            val c = dp(6f)
+            canvas.drawLine(cx - c, cy, cx + c, cy, crossPaint)
+            canvas.drawLine(cx, cy - c, cx, cy + c, crossPaint)
+        }
 
         if (levelOn) {
-            // level: two arms around the centre that rotate with the horizon, red when level
-            val half = frame.width() * 0.17f
-            val gap = dp(20f)
+            // horizon level: segmented line with joints, inside a fixed open ring; green when level
             val level = abs(levelDeg) < 1f
-            levelPaint.color = if (level) accent else Color.argb(190, 255, 255, 255)
+            val col = if (level) accent else Color.argb(200, 255, 255, 255)
+            arcPaint.color = Color.argb(120, 255, 255, 255)
+            arcRect.set(cx - ringR, cy - ringR, cx + ringR, cy + ringR)
+            canvas.drawArc(arcRect, 200f, 140f, false, arcPaint)
+            canvas.drawArc(arcRect, 20f, 140f, false, arcPaint)
+            val half = frame.width() * 0.2f
+            val joint = frame.width() * 0.12f
+            val gap = dp(4f)
+            levelPaint.color = col
             canvas.save()
             canvas.rotate(-levelDeg, cx, cy)
-            canvas.drawLine(cx - half, cy, cx - gap, cy, levelPaint)
-            canvas.drawLine(cx + gap, cy, cx + half, cy, levelPaint)
+            canvas.drawLine(cx - half, cy, cx - joint - gap, cy, levelPaint)
+            canvas.drawLine(cx - joint + gap, cy, cx + joint - gap, cy, levelPaint)
+            canvas.drawLine(cx + joint + gap, cy, cx + half, cy, levelPaint)
+            jointPaint.color = Color.WHITE
+            canvas.drawCircle(cx - joint, cy, dp(2.4f), jointPaint)
+            canvas.drawCircle(cx + joint, cy, dp(2.4f), jointPaint)
+            jointPaint.color = col
+            canvas.drawCircle(cx, cy, dp(3.6f), jointPaint)
             canvas.restore()
         }
 
@@ -164,8 +188,9 @@ class OverlayView @JvmOverloads constructor(
 
         Borders.draw(canvas, frame.left, frame.top, frame.width(), frame.height(), border)
 
-        // rounded corners of the frame
-        val rad = dp(18f)
+        // square frame (no rounded mask) to match the matte deck design
+        val rad = 0f
+        if (rad <= 0f) return
         corners.reset()
         corners.fillType = Path.FillType.EVEN_ODD
         corners.addRect(frame, Path.Direction.CW)

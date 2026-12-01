@@ -51,7 +51,18 @@ class HistogramView @JvmOverloads constructor(
         invalidate()
     }
 
+    /** Draw as a smooth tinted curve (deck style) instead of the dot matrix. */
+    var line = false
+        set(value) { field = value; invalidate() }
+    private val curve = android.graphics.Path()
+    private val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 1.8f * density; strokeJoin = Paint.Join.ROUND
+    }
+    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 255, 255, 255); strokeWidth = 1.4f * density }
+    private var shaderW = 0
+
     override fun onDraw(canvas: Canvas) {
+        if (line) { drawLine(canvas); return }
         val pitchX = width.toFloat() / cols
         val pitchY = height.toFloat() / rows
         val r = minOf(pitchX, pitchY) * 0.34f
@@ -65,6 +76,32 @@ class HistogramView @JvmOverloads constructor(
                 canvas.drawCircle(x, y, r, p)
             }
         }
+    }
+
+    private fun drawLine(canvas: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (shaderW != width) {
+            shaderW = width
+            curvePaint.shader = android.graphics.LinearGradient(0f, 0f, w, 0f,
+                intArrayOf(Color.parseColor("#3B82F6"), Color.parseColor("#34C759"), Color.parseColor("#FF453A")),
+                floatArrayOf(0.15f, 0.5f, 0.85f), android.graphics.Shader.TileMode.CLAMP)
+        }
+        val base = h - 2f * density
+        val top = 3f * density
+        curve.reset()
+        for (c in 0 until cols) {
+            val x = c / (cols - 1f) * w
+            val y = base - levels[c] * (base - top)
+            if (c == 0) curve.moveTo(x, y) else {
+                val px = (c - 1) / (cols - 1f) * w
+                val py = base - levels[c - 1] * (base - top)
+                curve.cubicTo((px + x) / 2f, py, (px + x) / 2f, y, x, y)
+            }
+        }
+        canvas.drawPath(curve, curvePaint)
+        canvas.drawLine(0f, base, w, base, basePaint)
+        if (clipHi) canvas.drawCircle(w - 2f * density, top, 2f * density, red)
+        if (clipLo) canvas.drawCircle(2f * density, top, 2f * density, red)
     }
 }
 

@@ -47,6 +47,9 @@ class ViewerActivity : AppCompatActivity() {
         uri = u
 
         b.backButton.setOnClickListener { finish() }
+        b.editButton.setOnClickListener {
+            startActivity(Intent(this, com.mehedi.fndrcam.editor.EditorActivity::class.java).putExtra("uri", u.toString()))
+        }
         b.cropButton.setOnClickListener {
             startActivity(Intent(this, CropActivity::class.java).putExtra("uri", u.toString()))
         }

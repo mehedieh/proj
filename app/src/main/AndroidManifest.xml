@@ -42,5 +42,8 @@
             android:screenOrientation="portrait" />
         <activity android:name=".CropActivity" android:exported="false"
             android:screenOrientation="portrait" />
+        <!-- photo editor: rotates freely and docks its panel to the side on tablets / foldables -->
+        <activity android:name=".editor.EditorActivity" android:exported="false"
+            android:windowSoftInputMode="adjustNothing" />
     </application>
 </manifest>

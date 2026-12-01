@@ -18,6 +18,7 @@ class AboutActivity : AppCompatActivity() {
 
         b.github.setOnClickListener { open(getString(R.string.github_url)) }
         b.instagram.setOnClickListener { open(getString(R.string.instagram_url)) }
+        b.coffee.setOnClickListener { com.mehedi.fndrcam.editor.ui.Sheets.coffee(this) }
         b.backButton.setOnClickListener { finish() }
     }
 

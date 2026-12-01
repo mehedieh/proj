@@ -169,7 +169,7 @@ object PhotoProcessor {
         }
     }
 
-    private fun insertPending(ctx: Context, displayName: String, mime: String): Uri? {
+    internal fun insertPending(ctx: Context, displayName: String, mime: String): Uri? {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, mime)
@@ -179,7 +179,7 @@ object PhotoProcessor {
         return ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
     }
 
-    private fun publish(ctx: Context, uri: Uri) {
+    internal fun publish(ctx: Context, uri: Uri) {
         val values = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
         ctx.contentResolver.update(uri, values, null, null)
     }
@@ -269,7 +269,7 @@ object PhotoProcessor {
         }
     }
 
-    private val COPY_TAGS = listOf(
+    internal val COPY_TAGS = listOf(
         ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_DATETIME,
         ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
         ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_FOCAL_LENGTH,

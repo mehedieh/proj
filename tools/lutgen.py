@@ -214,6 +214,78 @@ RECIPES = dict(
     muted=muted, alpine=alpine, bright400=bright400, digiccd=digiccd, mono400=mono400,
 )
 
+
+def sage100(c):
+    # cool, quiet greens and soft skin: overcast landscapes
+    c = hue_shift(c, HUE["green"], 0.14, shift=0.02, sat=0.75)
+    c = hue_shift(c, HUE["yellow"], 0.1, shift=0.02, sat=0.8)
+    c = split_tone(c, (0.47, 0.51, 0.51), (0.52, 0.52, 0.48), 0.06, 0.04)
+    c = contrast(c, 0.97)
+    c = saturation(c, 0.82)
+    return tone(shoulder(c, 0.74), 0.04, 0.96)
+
+def rose250(c):
+    # warm pink highlights, creamy reds, soft contrast
+    c = split_tone(c, (0.5, 0.48, 0.52), (0.58, 0.5, 0.5), 0.05, 0.08)
+    c = hue_shift(c, HUE["red"], 0.08, shift=0.01, sat=1.08)
+    c = hue_shift(c, HUE["green"], 0.12, shift=-0.02, sat=0.8)
+    c = contrast(c, 0.95)
+    return tone(shoulder(c, 0.72), 0.03, 0.97)
+
+def night_tungsten(c):
+    # cool night stock: blue shadows, amber practicals
+    c = channel_curves(c, 1.08, 1.02, 0.9)
+    c = split_tone(c, (0.38, 0.5, 0.62), (0.6, 0.52, 0.42), 0.14, 0.12)
+    c = hue_shift(c, HUE["orange"], 0.1, sat=1.2)
+    c = contrast(c, 1.12)
+    return tone(shoulder(c, 0.7), 0.04, 0.97)
+
+def faded_print(c):
+    # low contrast, lifted blacks, warm paper whites
+    c = saturation(c, 0.85)
+    c = contrast(c, 0.82)
+    c = split_tone(c, (0.5, 0.5, 0.5), (0.55, 0.53, 0.47), 0.0, 0.07)
+    return tone(c, 0.11, 0.93)
+
+def high_noon(c):
+    # bright, punchy, deep blue skies
+    c = hue_shift(c, HUE["blue"], 0.14, shift=0.01, sat=1.3, val=0.92)
+    c = hue_shift(c, HUE["cyan"], 0.1, shift=0.03, sat=1.15)
+    c = contrast(c, 1.2)
+    c = vibrance(c, 0.3)
+    return tone(shoulder(c, 0.82), 0.0, 1.0)
+
+def copper(c):
+    # duotone: shadows deep teal, highlights copper, low saturation
+    y = luma(c)[..., None]
+    c = saturation(c, 0.35)
+    c = split_tone(c, (0.38, 0.5, 0.55), (0.64, 0.5, 0.38), 0.14, 0.16)
+    c = contrast(c, 1.1)
+    return tone(shoulder(c, 0.76), 0.03, 0.97)
+
+def bleach(c):
+    # bleach bypass: silver retained, desaturated and harsh
+    m = mono(c)
+    c = c * 0.55 + m * 0.45
+    c = contrast(c, 1.35)
+    return tone(shoulder(c, 0.85), 0.02, 0.98)
+
+def silver1600(c):
+    # pushed B&W: deep blacks, hard midtones
+    m = mono(c, (0.35, 0.55, 0.10))
+    m = contrast(m, 1.5, 0.5)
+    return tone(m, 0.0, 1.0)
+
+def sepia(c):
+    # warm-toned mono print
+    m = mono(c)
+    m = contrast(m, 1.1)
+    out = np.stack([m[..., 0] * 1.07 + 0.03, m[..., 1] * 0.98 + 0.01, m[..., 2] * 0.84], -1)
+    return tone(shoulder(np.clip(out, 0, 1), 0.8), 0.03, 0.96)
+
+RECIPES.update(sage100=sage100, rose250=rose250, night_tungsten=night_tungsten, faded_print=faded_print,
+               high_noon=high_noon, copper=copper, bleach=bleach, silver1600=silver1600, sepia=sepia)
+
 if __name__ == "__main__":
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
