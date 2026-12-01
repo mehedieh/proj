@@ -36,14 +36,36 @@ class Exporter(private val ctx: Context) {
      */
     fun render(
         uri: Uri, state: EditState, lut: Bitmap?, guides: Imaging.Guides,
-        maxLongSide: Int, progress: (Float) -> Unit
+        maxLongSide: Int, progress: (Float) -> Unit,
+        localMap: Triple<IntArray, Int, Int>? = null
     ): Bitmap {
-        val src = decodeUpright(uri, maxLongSide)
-        try {
-            return renderBitmap(src, state, lut, guides, progress)
+        var src = decodeUpright(uri, maxLongSide)
+        val ops = state.local
+        if (ops.hasPixelOps) {
+            // retouch / blur / censor at full resolution (same normalised geometry as the preview)
+            val w = src.width; val h = src.height
+            val px = IntArray(w * h)
+            src.getPixels(px, 0, w, 0, 0, w, h)
+            src.recycle()
+            if (cancelled) throw Cancelled()
+            com.mehedi.fndrcam.editor.local.PixelOps.apply(ops, px, w, h)
+            src = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        }
+        progress(0.05f)
+        val developed = try {
+            renderBitmap(src, state, lut, guides, localMap) { progress(0.05f + it * 0.9f) }
         } finally {
             src.recycle()
         }
+        if (!ops.frame.on) return developed
+        // border / canvas ratio around the finished photo
+        val box = com.mehedi.fndrcam.editor.local.Frames.layout(developed.width, developed.height, ops.frame)
+        val out = Bitmap.createBitmap(box.outW, box.outH, Bitmap.Config.ARGB_8888)
+        out.eraseColor(box.color)
+        android.graphics.Canvas(out).drawBitmap(developed, box.x.toFloat(), box.y.toFloat(), null)
+        developed.recycle()
+        progress(1f)
+        return out
     }
 
     /** Decodes the original (EXIF orientation applied). Falls back to smaller sizes if memory is short. */
@@ -73,7 +95,8 @@ class Exporter(private val ctx: Context) {
         }
     }
 
-    private fun renderBitmap(src: Bitmap, state: EditState, lut: Bitmap?, guides: Imaging.Guides, progress: (Float) -> Unit): Bitmap {
+    private fun renderBitmap(src: Bitmap, state: EditState, lut: Bitmap?, guides: Imaging.Guides,
+                             localMap: Triple<IntArray, Int, Int>?, progress: (Float) -> Unit): Bitmap {
         val w = src.width; val h = src.height
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val egl = OffscreenGl()
@@ -83,6 +106,7 @@ class Exporter(private val ctx: Context) {
             prog.init()
             prog.setGuides(guides)
             prog.setLut(lut)
+            localMap?.let { (px, mw, mh) -> prog.setLocalMap(px, mw, mh) }
             val maxTex = IntArray(1)
             GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, maxTex, 0)
             val tile = min(1024, max(256, maxTex[0] / 2))

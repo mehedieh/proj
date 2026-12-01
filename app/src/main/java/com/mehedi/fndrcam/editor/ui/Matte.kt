@@ -459,11 +459,16 @@ class MatteSheet @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     private fun minH() = MatteTokens.dp(context, 32f).toInt()          // just the grip
-    private fun maxH() = (hostH() * 0.72f).toInt()
+    /** Largest allowed height, from the host (space left under the top bar); 72% of the host if not set. */
+    var maxHeight: (() -> Int)? = null
+    private fun maxH(): Int {
+        val m = maxHeight?.invoke() ?: (hostH() * 0.72f).toInt()
+        return max(minH(), m)
+    }
 
     fun heightFor(s: Snap): Int = when (s) {
         Snap.COLLAPSED -> minH()
-        Snap.HALF -> max(MatteTokens.dp(context, 220f).toInt(), (hostH() * 0.36f).toInt()).coerceAtMost(maxH())
+        Snap.HALF -> max(MatteTokens.dp(context, 200f).toInt(), (hostH() * 0.36f).toInt()).coerceAtMost(max(minH(), (maxH() * 0.62f).toInt()))
         Snap.FULL -> maxH()
     }
 

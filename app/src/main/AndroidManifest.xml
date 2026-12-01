@@ -52,6 +52,7 @@
             </intent-filter>
         </receiver>
         <!-- photo editor: rotates freely and docks its panel to the side on tablets / foldables -->
+        <activity android:name=".editor.MergeActivity" android:exported="false" />
         <activity android:name=".editor.EditorActivity" android:exported="false"
             android:windowSoftInputMode="adjustNothing" />
     </application>

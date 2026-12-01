@@ -6,7 +6,8 @@ package com.mehedi.fndrcam.editor
  */
 enum class Group(val label: String) {
     LIGHT("Light"), CURVE("Tone curve"), WB("White balance"), COLOR("Color"), HSL("Color mixer"),
-    GRADING("Color grading"), BW("Black & white"), DETAIL("Detail"), EFFECTS("Effects"), LOOK("Look")
+    GRADING("Color grading"), BW("Black & white"), DETAIL("Detail"), EFFECTS("Effects"), LOOK("Look"),
+    MASKS("Masks"), RETOUCH("Retouch & censor"), BLUR("Lens blur"), FRAME("Frame")
 }
 
 enum class P(
@@ -123,7 +124,8 @@ data class Curves(
 data class EditState(
     val values: Map<String, Float> = emptyMap(),
     val curves: Curves = Curves(),
-    val lookId: String? = null
+    val lookId: String? = null,
+    val local: com.mehedi.fndrcam.editor.local.LocalOps = com.mehedi.fndrcam.editor.local.LocalOps()
 ) {
     operator fun get(p: P): Float = values[p.key] ?: p.def
 
@@ -136,12 +138,16 @@ data class EditState(
 
     fun isDefault(p: P) = this[p] == p.def
 
-    val isIdentity get() = values.isEmpty() && curves.isIdentity && lookId == null
+    val isIdentity get() = values.isEmpty() && curves.isIdentity && lookId == null && local.isEmpty
 
     /** Number of changed parameters in [g] (for badges). */
     fun changedIn(g: Group): Int = P.values().count { it.group == g && !isDefault(it) } +
         (if (g == Group.CURVE && !curves.isIdentity) 1 else 0) +
-        (if (g == Group.LOOK && lookId != null) 1 else 0)
+        (if (g == Group.LOOK && lookId != null) 1 else 0) +
+        (if (g == Group.MASKS) local.masks.size else 0) +
+        (if (g == Group.RETOUCH) local.spots.size + local.censors.size else 0) +
+        (if (g == Group.BLUR && local.blur.on) 1 else 0) +
+        (if (g == Group.FRAME && local.frame.on) 1 else 0)
 
     /** Copy only the chosen groups from [src] onto this state (presets, paste). */
     fun applyGroups(src: EditState, groups: Set<Group>): EditState {
@@ -150,10 +156,18 @@ data class EditState(
             val v = src.values[p.key]
             if (v == null) m.remove(p.key) else m[p.key] = v
         }
+        val l = local.copy(
+            masks = if (Group.MASKS in groups) src.local.masks else local.masks,
+            spots = if (Group.RETOUCH in groups) src.local.spots else local.spots,
+            censors = if (Group.RETOUCH in groups) src.local.censors else local.censors,
+            blur = if (Group.BLUR in groups) src.local.blur else local.blur,
+            frame = if (Group.FRAME in groups) src.local.frame else local.frame
+        )
         return EditState(
             m,
             if (Group.CURVE in groups) src.curves else curves,
-            if (Group.LOOK in groups) src.lookId else lookId
+            if (Group.LOOK in groups) src.lookId else lookId,
+            l
         )
     }
 
@@ -179,7 +193,9 @@ data class EditState(
             }
             sb.append(']')
         }
-        sb.append("}}")
+        sb.append('}')
+        if (!local.isEmpty) sb.append(",\"local\":").append(Json.write(local.toMap()))
+        sb.append('}')
         return sb.toString()
     }
 
@@ -199,7 +215,9 @@ data class EditState(
             }
             val c = root["curves"] as? Map<*, *>
             val curves = if (c == null) Curves() else Curves(pts(c["m"]), pts(c["r"]), pts(c["g"]), pts(c["b"]))
-            return EditState(vals, curves, root["look"] as? String)
+            val local = try { com.mehedi.fndrcam.editor.local.LocalOps.fromMap(root["local"] as? Map<*, *>) }
+                catch (e: Exception) { com.mehedi.fndrcam.editor.local.LocalOps() }
+            return EditState(vals, curves, root["look"] as? String, local)
         }
     }
 }

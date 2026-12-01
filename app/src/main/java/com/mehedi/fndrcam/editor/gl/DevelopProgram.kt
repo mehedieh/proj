@@ -43,6 +43,8 @@ class DevelopProgram {
     private var noiseN = 0
     private var noiseL = 0
     private var curveKey: Any? = null
+    private var localTex = 0
+    private var localOn = false
 
     fun init() {
         program = Gl.program(VERT, FRAG)
@@ -51,19 +53,32 @@ class DevelopProgram {
         for (u in UNIFORMS) loc[u] = GLES20.glGetUniformLocation(program, u)
         GLES20.glUseProgram(program)
         // fixed texture units for every sampler (strict drivers dislike two samplers on one unit)
-        listOf("uSrc" to 0, "uGuideS" to 1, "uGuideL" to 2, "uCurve" to 3, "uLut" to 4, "uNoiseN" to 5, "uNoiseL" to 6)
+        listOf("uSrc" to 0, "uGuideS" to 1, "uGuideL" to 2, "uCurve" to 3, "uLut" to 4, "uNoiseN" to 5, "uNoiseL" to 6, "uLocal" to 7)
             .forEach { (n, u) -> GLES20.glUniform1i(loc.getValue(n), u) }
         noiseN = Gl.noiseTexture(GLES20.GL_NEAREST)
         noiseL = Gl.noiseTexture(GLES20.GL_LINEAR)
         curveTex = Gl.texture(GLES20.GL_LINEAR, GLES20.GL_CLAMP_TO_EDGE)
         uploadCurve(Spline.bake(com.mehedi.fndrcam.editor.Curves()))
+        localTex = Gl.texture(GLES20.GL_LINEAR, GLES20.GL_CLAMP_TO_EDGE)
+        setLocalMap(null, 0, 0)
+    }
+
+    /** Mask adjustment map (see MaskRaster), or null for none. 8 texture units in total: the GLES 2 minimum. */
+    fun setLocalMap(px: IntArray?, w: Int, h: Int) {
+        if (px == null || w <= 0 || h <= 0) {
+            Gl.uploadRgba(localTex, intArrayOf(0x80808080.toInt()), 1, 1)
+            localOn = false
+        } else {
+            Gl.uploadRgba(localTex, px, w, h)
+            localOn = true
+        }
     }
 
     fun release() {
-        val t = intArrayOf(srcTex, guideS, guideL, curveTex, lutTex, noiseN, noiseL).filter { it != 0 }.toIntArray()
+        val t = intArrayOf(srcTex, guideS, guideL, curveTex, lutTex, noiseN, noiseL, localTex).filter { it != 0 }.toIntArray()
         if (t.isNotEmpty()) GLES20.glDeleteTextures(t.size, t, 0)
         if (program != 0) GLES20.glDeleteProgram(program)
-        srcTex = 0; guideS = 0; guideL = 0; curveTex = 0; lutTex = 0; program = 0
+        srcTex = 0; guideS = 0; guideL = 0; curveTex = 0; lutTex = 0; localTex = 0; program = 0
     }
 
     /** Source image (proxy or one export tile). */
@@ -115,7 +130,7 @@ class DevelopProgram {
     ) {
         if (s.curves != curveKey) { uploadCurve(Spline.bake(s.curves)); curveKey = s.curves }
         GLES20.glUseProgram(program)
-        bind(0, srcTex); bind(1, guideS); bind(2, guideL); bind(3, curveTex); bind(4, lutTex); bind(5, noiseN); bind(6, noiseL)
+        bind(0, srcTex); bind(1, guideS); bind(2, guideL); bind(3, curveTex); bind(4, lutTex); bind(5, noiseN); bind(6, noiseL); bind(7, localTex)
 
         fun n(p: P) = s[p] / 100f
         u4("uView", view[0], view[1], view[2], view[3])
@@ -143,6 +158,7 @@ class DevelopProgram {
         GLES20.glUniform2f(loc.getValue("uFull"), fullW.toFloat(), fullH.toFloat())
         GLES20.glUniform2f(loc.getValue("uSrcTexel"), 1f / max(1, srcW), 1f / max(1, srcH))
         GLES20.glUniform2f(loc.getValue("uSeed"), seedX, seedY)
+        u4("uLocalOn", if (localOn) 1f else 0f, 0f, 0f, 0f)
 
         GLES20.glEnableVertexAttribArray(aPos)
         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quadPos)
@@ -165,7 +181,7 @@ class DevelopProgram {
             "uSrc", "uGuideS", "uGuideL", "uCurve", "uLut", "uNoiseN", "uNoiseL",
             "uView", "uSrcRect", "uOutRect", "uLight", "uLight2", "uColor",
             "uHslH0", "uHslH1", "uHslS0", "uHslS1", "uHslL0", "uHslL1", "uGray0", "uGray1",
-            "uGrade1", "uGrade2", "uDetail", "uNr", "uFx", "uGrain", "uLook", "uFull", "uSrcTexel", "uSeed"
+            "uGrade1", "uGrade2", "uDetail", "uNr", "uFx", "uGrain", "uLook", "uFull", "uSrcTexel", "uSeed", "uLocal", "uLocalOn"
         )
 
         private fun floatBuf(a: FloatArray): FloatBuffer =
@@ -198,6 +214,8 @@ class DevelopProgram {
             uniform sampler2D uLut;
             uniform sampler2D uNoiseN;
             uniform sampler2D uNoiseL;
+            uniform sampler2D uLocal;   // mask map: r exposure, g saturation, b temperature, a contrast
+            uniform vec4 uLocalOn;
             uniform vec4 uSrcRect;
             uniform vec4 uLight;   // exposure EV, contrast, highlights, shadows
             uniform vec4 uLight2;  // whites, blacks, temperature, tint
@@ -285,6 +303,18 @@ class DevelopProgram {
                 float L = luma(c);
                 float Lc = 0.18 * pow(max(L, 1.0e-5) / 0.18, 1.0 + uLight.y * 0.5);
                 c *= Lc / max(L, 1.0e-5);
+
+                // local adjustments from masks (linear light, like the global sliders)
+                if (uLocalOn.x > 0.5) {
+                    vec4 lm = (texture2D(uLocal, vGlobal) * 255.0 - 128.0) / 127.0;
+                    c *= vec3(1.0 + 0.3 * lm.b, 1.0, 1.0 - 0.3 * lm.b);
+                    c *= exp2(lm.r * 4.0);
+                    float L2 = luma(c);
+                    float Lc2 = 0.18 * pow(max(L2, 1.0e-5) / 0.18, 1.0 + lm.a * 0.6);
+                    c *= Lc2 / max(L2, 1.0e-5);
+                    float L3 = luma(c);
+                    c = vec3(L3) + (c - vec3(L3)) * max(0.0, 1.0 + lm.g);
+                }
 
                 // ---- display space ----
                 vec3 d = toSrgb(c);
@@ -441,6 +471,19 @@ object Gl {
         for (c in px) {
             buf.put(((c shr 16) and 255).toByte()); buf.put(((c shr 8) and 255).toByte())
             buf.put((c and 255).toByte()); buf.put(255.toByte())
+        }
+        buf.rewind()
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+    }
+
+    /** Uploads ARGB ints keeping their alpha (data textures, not pictures: no premultiplying). */
+    fun uploadRgba(tex: Int, px: IntArray, w: Int, h: Int) {
+        val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+        for (c in px) {
+            buf.put(((c shr 16) and 255).toByte()); buf.put(((c shr 8) and 255).toByte())
+            buf.put((c and 255).toByte()); buf.put(((c ushr 24) and 255).toByte())
         }
         buf.rewind()
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)

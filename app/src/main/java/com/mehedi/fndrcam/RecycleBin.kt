@@ -65,7 +65,7 @@ object RecycleBin {
                 thumb(ctx, id).outputStream().use { t.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             } catch (e: Exception) {}
             val m = linkedMapOf<String, Any?>("name" to name, "rel" to rel, "mime" to mime,
-                "taken" to taken.toDouble(), "deleted" to System.currentTimeMillis().toDouble())
+                "taken" to taken, "deleted" to System.currentTimeMillis())  // Longs: written exactly
             meta(ctx, id).writeText(Json.write(m))
             schedule(ctx)
             id
@@ -91,8 +91,8 @@ object RecycleBin {
     private fun read(ctx: Context, id: String): Entry? = try {
         val m = Json.parse(meta(ctx, id).readText()) as Map<*, *>
         Entry(id, m["name"] as? String ?: "photo.jpg", m["rel"] as? String ?: (PhotoProcessor.FOLDER + "/"),
-            m["mime"] as? String ?: "image/jpeg", (m["taken"] as? Double)?.toLong() ?: 0L,
-            (m["deleted"] as? Double)?.toLong() ?: 0L)
+            m["mime"] as? String ?: "image/jpeg", (m["taken"] as? Number)?.toLong() ?: 0L,
+            (m["deleted"] as? Number)?.toLong() ?: 0L)
     } catch (e: Exception) { null }
 
     /** Puts the photo back in the gallery (same folder and name when possible). */

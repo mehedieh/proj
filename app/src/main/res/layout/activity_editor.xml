@@ -12,6 +12,13 @@
         android:layout_height="match_parent"
         android:contentDescription="Photo. Pinch to zoom, double tap for 100 percent, press and hold to see the original." />
 
+    <!-- handles of the active tool (masks, blur, retouch, censor); passes touches through otherwise -->
+    <com.mehedi.fndrcam.editor.ui.ToolOverlayView
+        android:id="@+id/toolOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
     <com.mehedi.fndrcam.editor.ui.ShimmerView
         android:id="@+id/shimmer"
         android:layout_width="match_parent"

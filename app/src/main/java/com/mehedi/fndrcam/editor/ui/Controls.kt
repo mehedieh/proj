@@ -96,7 +96,9 @@ class EditSlider @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         else String.format(Locale.US, "%.${decimals}f", v) + suffix
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(resolveSize((320 * d).toInt(), widthMeasureSpec), resolveSize((64 * d).toInt(), heightMeasureSpec))
+        // fill the row: a slider is as wide as its panel (it used to stop at 320dp on wide screens)
+        val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) (320 * d).toInt() else MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(w, resolveSize((64 * d).toInt(), heightMeasureSpec))
     }
 
     private val trackL get() = paddingLeft + 8f * d

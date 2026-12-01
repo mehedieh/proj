@@ -78,6 +78,7 @@ class ExportSheet(private val a: EditorActivity) {
                         if (uri != null) {
                             dialog.dismiss()
                             Snackbar.make(a.b.root, "Saved to Pictures/CKMRA", Snackbar.LENGTH_LONG)
+                                .apply { if (!a.isWide) setAnchorView(a.b.bottomArea) }   // above the panel, never under it
                                 .setAction("Share") { share(uri) }.show()
                         } else {
                             go.isEnabled = true; go.alpha = 1f
@@ -110,7 +111,7 @@ class ExportSheet(private val a: EditorActivity) {
             var dest: Uri? = null
             try {
                 val lut = look?.source?.let { s -> LutLibrary.open(a, s).use { BitmapFactory.decodeStream(it) } }
-                out = ex.render(src, state, lut, guides, maxSide, progress)
+                out = ex.render(src, state, lut, guides, maxSide, progress, a.localMap)
                 lut?.recycle()
                 val mime = if (png) "image/png" else "image/jpeg"
                 dest = PhotoProcessor.insertPending(a, base + if (png) ".png" else ".jpg", mime)

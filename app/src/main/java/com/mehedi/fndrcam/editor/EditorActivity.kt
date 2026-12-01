@@ -70,6 +70,18 @@ class EditorActivity : AppCompatActivity() {
     internal var looks: List<Look> = emptyList()
     private var loadedLutFor: String? = null
     internal val io = Executors.newFixedThreadPool(2)
+    /** One thread for preview processing (pixel tools, mask maps), so results arrive in order. */
+    internal val work = Executors.newSingleThreadExecutor()
+    internal lateinit var tools: ToolsController
+    internal val overlay get() = b.toolOverlay
+    /** The decoded proxy before retouch / censor / blur. [proxy] is the processed one. */
+    private var baseProxy: Bitmap? = null
+    /** Processed proxy scaled down for mask maps (luma / colour masks read it). */
+    @Volatile private var mapCache: Triple<IntArray, Int, Int>? = null
+    /** Current mask map, also handed to the exporter. */
+    @Volatile internal var localMap: Triple<IntArray, Int, Int>? = null
+    private var pixelGen = 0
+    private var maskGen = 0
     internal val ui = Handler(Looper.getMainLooper())
 
     private var category = 0
@@ -93,6 +105,7 @@ class EditorActivity : AppCompatActivity() {
         setContentView(b.root)
         store = EditStore(this)
         looksPanel = LooksPanel(this)
+        tools = ToolsController(this)
 
         val u = intent.getStringExtra("uri")?.let { Uri.parse(it) } ?: intent.data
         if (u == null) { showError("No photo to edit."); return }
@@ -107,19 +120,42 @@ class EditorActivity : AppCompatActivity() {
         b.shareBtn.setOnClickListener { ExportSheet(this).show() }
         b.sheet.hostHeight = { b.root.height }
         b.sheet.onHeightChanged = { updatePhotoInsets() }
+        // the panel never grows over the top bar, and leaves a strip of photo visible on phones
+        b.sheet.maxHeight = {
+            val rootH = b.root.height
+            val catH = (b.categoryRow.parent as? View)?.height ?: dp(56)
+            val above = b.topBar.bottom + catH + b.bottomArea.paddingBottom + dp(8)
+            val photoStrip = if (wide) 0 else dp(140)
+            rootH - above - photoStrip
+        }
         b.bottomArea.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updatePhotoInsets() }
         b.topBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updatePhotoInsets() }
         // size the panel once the window has its real height (before that, every height is 0)
         b.root.post { if (!wide) b.sheet.snapTo(MatteSheet.Snap.HALF, false) }
+        // rotation / split-screen / keyboard: re-fit the panel to the new window
+        b.root.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop && oldBottom != 0) b.sheet.post { b.sheet.refit() }
+        }
         b.glView.onHistogram = { h, top, bottom -> runOnUiThread { onHistogram(h, top, bottom) } }
         b.glView.onGlError = { msg -> runOnUiThread { showError(msg) } }
         setupGestures()
+        overlay.imageRect = { b.glView.imageRectOnScreen() }
+        overlay.passThrough = { e -> viewerTouch(e) }
+        b.glView.onViewChanged = { overlay.invalidate() }
         buildCategories()
         load()
     }
 
     private fun ActivityEditorBinding.backButtonSetup() {
         backBtn.setOnClickListener { finish() }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        // back closes an open tool first, then leaves the editor (edits are saved)
+        if (::tools.isInitialized && tools.active != null) { tools.close(); return }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onPause() {
@@ -136,6 +172,7 @@ class EditorActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         io.shutdownNow()
+        work.shutdownNow()
         super.onDestroy()
     }
 
@@ -154,6 +191,7 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private var wide = false
+    internal val isWide get() = wide
 
     /** The photo fits into the space between the top bar and the panel, never under them. */
     private fun updatePhotoInsets() {
@@ -206,22 +244,29 @@ class EditorActivity : AppCompatActivity() {
                     }.let { if (it.config != Bitmap.Config.ARGB_8888) it.copy(Bitmap.Config.ARGB_8888, false) else it }
                     store.cachePreview(uri, p)
                 }
-                val bmp = p!!
-                val px = IntArray(bmp.width * bmp.height)
-                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-                val g = Imaging.guides(px, bmp.width, bmp.height)
+                val base = p!!
                 var s = store.load(uri)
                 if (s.isIdentity) {
                     // optional: auto-apply a chosen look to photos opened for the first time
                     store.exportPrefs().getString("autoLook", null)?.let { id -> s = EditState(lookId = id) }
                 }
+                val px = IntArray(base.width * base.height)
+                base.getPixels(px, 0, base.width, 0, 0, base.width, base.height)
+                // retouch / censor / blur from an earlier session
+                if (s.local.hasPixelOps) com.mehedi.fndrcam.editor.local.PixelOps.apply(s.local, px, base.width, base.height)
+                val bmp = if (s.local.hasPixelOps) Bitmap.createBitmap(px, base.width, base.height, Bitmap.Config.ARGB_8888) else base
+                val g = Imaging.guides(px, bmp.width, bmp.height)
+                mapCache = scaledForMap(bmp)
+                lastPixelKey = s.local.pixelKey
                 runOnUiThread {
-                    proxy = bmp; guides = g
+                    baseProxy = base; proxy = bmp; guides = g
                     fullW = if (fw > 0) fw else bmp.width; fullH = if (fh > 0) fh else bmp.height
                     b.shimmer.visibility = View.GONE
                     b.glView.setImage(bmp, g, fullW, fullH)
                     history = History(s)
                     setState(s, null, false)
+                    b.glView.setFrame(s.local.frame)
+                    scheduleMaskMap()
                     showCategory(category)
                 }
             } catch (e: OutOfMemoryError) {
@@ -276,8 +321,10 @@ class EditorActivity : AppCompatActivity() {
     /** Every change goes through here. [label] != null and [finished] = one undo step. */
     internal fun setState(s: EditState, label: String?, finished: Boolean) {
         val lookChanged = s.lookId != state.lookId || loadedLutFor == null
+        val prevLocal = state.local
         state = s
         b.glView.setState(s)
+        if (s.local != prevLocal) onLocalChanged(prevLocal, s.local)
         if (lookChanged) loadLut(s.lookId)
         if (finished && label != null) {
             history.commit(label, s)
@@ -290,6 +337,88 @@ class EditorActivity : AppCompatActivity() {
     internal fun replaceState(s: EditState, label: String) {
         setState(s, label, true)
         showCategory(category) // controls show the new values
+    }
+
+    // ---------- local tools: preview processing ----------
+    private var lastPixelKey: Any? = null
+
+    private fun onLocalChanged(old: com.mehedi.fndrcam.editor.local.LocalOps, new: com.mehedi.fndrcam.editor.local.LocalOps) {
+        if (new.frame != old.frame) b.glView.setFrame(new.frame)
+        if (new.pixelKey != lastPixelKey) schedulePixels()
+        else if (new.masks != old.masks) scheduleMaskMap()
+        if (::tools.isInitialized) tools.onStateChanged()
+    }
+
+    /** Re-runs retouch / censor / blur on the proxy (background, newest request wins). */
+    private fun schedulePixels() {
+        val base = baseProxy ?: return
+        val ops = state.local
+        lastPixelKey = ops.pixelKey
+        val gen = ++pixelGen
+        b.shimmer.visibility = View.GONE
+        work.execute {
+            if (gen != pixelGen) return@execute
+            try {
+                val w = base.width; val h = base.height
+                val px = IntArray(w * h)
+                base.getPixels(px, 0, w, 0, 0, w, h)
+                com.mehedi.fndrcam.editor.local.PixelOps.apply(ops, px, w, h)
+                if (gen != pixelGen) return@execute
+                val g = Imaging.guides(px, w, h)
+                val out = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+                mapCache = scaledForMap(out)
+                runOnUiThread {
+                    if (gen != pixelGen) return@runOnUiThread
+                    proxy = out; guides = g
+                    b.glView.updateSource(out, g)
+                    scheduleMaskMap()
+                    tools.updateMaskPreview()
+                }
+            } catch (e: OutOfMemoryError) {
+                runOnUiThread { toast("Not enough memory for this preview") }
+            }
+        }
+    }
+
+    /** Rebuilds the mask map the shader reads. Cheap (map is ~384 px), so it follows slider drags. */
+    internal fun scheduleMaskMap() {
+        val masks = state.local.masks
+        val gen = ++maskGen
+        work.execute {
+            if (gen != maskGen) return@execute
+            val mc = mapCache
+            val map = if (masks.any { it.hasEffect } && mc != null) {
+                com.mehedi.fndrcam.editor.local.MaskRaster.encode(masks, mc.second, mc.third, mc.first)?.let { Triple(it, mc.second, mc.third) }
+            } else null
+            if (gen != maskGen) return@execute
+            localMap = map
+            b.glView.setLocalMap(map?.first, map?.second ?: 0, map?.third ?: 0)
+        }
+    }
+
+    private fun scaledForMap(bmp: Bitmap): Triple<IntArray, Int, Int> {
+        val s = min(1f, 384f / max(bmp.width, bmp.height))
+        val w = max(1, (bmp.width * s).toInt()); val h = max(1, (bmp.height * s).toInt())
+        val sm = if (s < 1f) Bitmap.createScaledBitmap(bmp, w, h, true) else bmp
+        val px = IntArray(w * h)
+        sm.getPixels(px, 0, w, 0, 0, w, h)
+        if (sm !== bmp) sm.recycle()
+        return Triple(px, w, h)
+    }
+
+    internal fun mapPixels(): Triple<IntArray, Int, Int>? = mapCache
+
+    /** The processed proxy's pixels (call off the UI thread). */
+    internal fun proxyPixels(): Triple<IntArray, Int, Int>? {
+        val p = proxy ?: return null
+        val px = IntArray(p.width * p.height)
+        p.getPixels(px, 0, p.width, 0, 0, p.width, p.height)
+        return Triple(px, p.width, p.height)
+    }
+
+    internal fun samplePixel(nx: Float, ny: Float): Int {
+        val p = proxy ?: return Color.GRAY
+        return p.getPixel((nx * (p.width - 1)).toInt().coerceIn(0, p.width - 1), (ny * (p.height - 1)).toInt().coerceIn(0, p.height - 1))
     }
 
     /** Moves through history without recording a new step. */
@@ -315,18 +444,31 @@ class EditorActivity : AppCompatActivity() {
     }
 
     // ---------- gestures ----------
+    private lateinit var scaleDetector: ScaleGestureDetector
+    private lateinit var gestureDetector: GestureDetector
+    private var holding = false
+    private var lastFx = 0f
+    private var lastFy = 0f
+
     private fun setupGestures() {
-        val scale = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(d: ScaleGestureDetector): Boolean { b.glView.zoomBy(d.scaleFactor, d.focusX, d.focusY); return true }
+        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean { lastFx = d.focusX; lastFy = d.focusY; return true }
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                b.glView.zoomBy(d.scaleFactor, d.focusX, d.focusY)
+                // two fingers also pan
+                b.glView.panBy(d.focusX - lastFx, d.focusY - lastFy)
+                lastFx = d.focusX; lastFy = d.focusY
+                return true
+            }
         })
-        var holding = false
-        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+        gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
             override fun onDoubleTap(e: MotionEvent): Boolean { b.glView.toggleZoom(e.x, e.y); return true }
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-                b.glView.panBy(-dx, -dy); return true
+                if (e2.pointerCount == 1) b.glView.panBy(-dx, -dy); return true
             }
             override fun onLongPress(e: MotionEvent) {
+                if (tools.active != null) return
                 holding = true
                 b.glView.setBypass(true)
                 b.originalChip.visibility = View.VISIBLE
@@ -334,14 +476,20 @@ class EditorActivity : AppCompatActivity() {
             }
         })
         b.glView.setOnTouchListener { v, e ->
-            scale.onTouchEvent(e)
-            if (!scale.isInProgress) gestures.onTouchEvent(e)
-            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
-                if (holding) { holding = false; b.glView.setBypass(false); b.originalChip.visibility = View.GONE }
-                if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
-            }
+            viewerTouch(e)
+            if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
             true
         }
+    }
+
+    /** Photo gestures: pinch zoom, pan, double tap, hold for the original. Also fed by the tool overlay. */
+    internal fun viewerTouch(e: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(e)
+        if (!scaleDetector.isInProgress) gestureDetector.onTouchEvent(e)
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+            if (holding) { holding = false; b.glView.setBypass(false); b.originalChip.visibility = View.GONE }
+        }
+        return true
     }
 
     private fun onHistogram(h: Array<IntArray>, top: Float, bottom: Float) {
@@ -387,23 +535,36 @@ class EditorActivity : AppCompatActivity() {
         1 -> "Mixer"
         2 -> "Detail"
         3 -> if (looksPanel.mode == 1) "Presets" else "Profiles"
-        else -> "7 tools"
+        else -> if (::tools.isInitialized && tools.active != null) tools.active!!.title else "7 tools"
     }
 
     internal fun refreshCategoryBadges() = buildCategories()
 
-    internal fun showCategory(i: Int) {
+    internal fun showCategory(i: Int, keepScroll: Boolean = false) {
+        if (i != 4 && ::tools.isInitialized && tools.active != null) tools.close(showList = false)
+        val sameTab = i == category
         category = i
         buildCategories()
         val host = b.sheet.content
+        val oldScroll = (host.getChildAt(0) as? ScrollView)?.scrollY ?: 0
         host.removeAllViews()
-        when (i) {
-            0 -> host.addView(scroll(lightPanel()))
-            1 -> host.addView(scroll(colorPanel()))
-            2 -> host.addView(scroll(effectsPanel()))
-            3 -> host.addView(looksPanel.build())
-            else -> host.addView(scroll(toolsPanel()))
+        val v = when (i) {
+            0 -> scroll(lightPanel())
+            1 -> scroll(colorPanel())
+            2 -> scroll(effectsPanel())
+            3 -> looksPanel.build()
+            else -> if (tools.active != null) tools.panel() else scroll(toolsPanel())
         }
+        host.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (keepScroll || sameTab) (v as? ScrollView)?.let { sv -> sv.post { sv.scrollTo(0, if (keepScroll) oldScroll else 0) } }
+        if (!keepScroll) {
+            // short cross-fade so switching panels doesn't flash
+            v.alpha = 0f
+            v.translationY = dp(8).toFloat()
+            v.animate().alpha(1f).translationY(0f).setDuration(MatteTokens.dur(this, MatteTokens.FAST)).start()
+        }
+        // a collapsed panel can't show its content: open it to half when a panel is chosen
+        if (!wide && b.sheet.snap == MatteSheet.Snap.COLLAPSED && !keepScroll) b.sheet.snapTo(MatteSheet.Snap.HALF, true)
     }
 
     private fun scroll(content: View): ScrollView = ScrollView(this).apply {
@@ -615,12 +776,24 @@ class EditorActivity : AppCompatActivity() {
             Tool(R.drawable.ic_e_crop, "Crop", "Ratios, free crop · saves a new copy", true) {
                 startActivity(Intent(this, CropActivity::class.java).putExtra("uri", uri.toString()))
             },
-            Tool(R.drawable.ic_e_masks, "Masks", "Not in this version yet", false, null),
-            Tool(R.drawable.ic_e_blur, "Blur", "Not in this version yet", false, null),
-            Tool(R.drawable.ic_e_retouch, "Retouch", "Not in this version yet", false, null),
-            Tool(R.drawable.ic_e_censor, "Censor", "Not in this version yet", false, null),
-            Tool(R.drawable.ic_e_frames, "Frames", "Not in this version yet", false, null),
-            Tool(R.drawable.ic_e_merge, "Merge", "HDR and panorama: not in this version yet", false, null)
+            Tool(R.drawable.ic_e_masks, "Masks", countLabel(state.local.masks.size, "mask", "Radial, linear, brush, luminance, colour"), true) {
+                this.tools.open(ToolsController.T.MASKS)
+            },
+            Tool(R.drawable.ic_e_blur, "Lens blur", if (state.local.blur.on) "On · radial or linear focus" else "Blur the background around a focus area", true) {
+                this.tools.open(ToolsController.T.BLUR)
+            },
+            Tool(R.drawable.ic_e_retouch, "Retouch", countLabel(state.local.spots.size, "spot", "Heal spots and blemishes"), true) {
+                this.tools.open(ToolsController.T.RETOUCH)
+            },
+            Tool(R.drawable.ic_e_censor, "Censor", countLabel(state.local.censors.size, "area", "Pixelate, blur or black out areas"), true) {
+                this.tools.open(ToolsController.T.CENSOR)
+            },
+            Tool(R.drawable.ic_e_frames, "Frames", if (state.local.frame.on) "On · ${state.local.frame.style.label}" else "Borders and canvas ratios", true) {
+                this.tools.open(ToolsController.T.FRAMES)
+            },
+            Tool(R.drawable.ic_e_merge, "Merge", "HDR and panorama from several photos · saves a new copy", true) {
+                startActivity(Intent(this, MergeActivity::class.java).putExtra("uri", uri.toString()))
+            }
         )
         for (t in tools) {
             val row = LinearLayout(this).apply {
@@ -661,6 +834,8 @@ class EditorActivity : AppCompatActivity() {
         return c
     }
 
+    private fun countLabel(n: Int, noun: String, empty: String) = if (n == 0) empty else "$n $noun${if (n == 1) "" else "s"}"
+
     // ---------- History ----------
     private fun showHistory() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -692,8 +867,8 @@ class EditorActivity : AppCompatActivity() {
                 }
             })
         }
-        val sc = ScrollView(this).apply { addView(steps) }
-        col.addView(sc, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, min(dp(280), dp(48) * all.size + dp(20))))
+        // the whole sheet scrolls (Sheets.dialog), so the list is never clipped
+        col.addView(steps)
 
         col.addView(Sheets.title(this, "Edits").apply { setPadding(0, dp(12), 0, dp(8)) })
         val edits = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -761,7 +936,7 @@ class EditorActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             col.addView(row)
         }
-        Sheets.dialog(this, ScrollView(this).apply { addView(col) }).show()
+        Sheets.dialog(this, col).show()
     }
 
     internal fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

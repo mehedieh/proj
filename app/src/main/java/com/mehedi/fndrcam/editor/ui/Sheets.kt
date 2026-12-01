@@ -34,9 +34,18 @@ object Sheets {
             })
             addView(content)
         }
-        d.setContentView(wrap)
+        // long sheets scroll instead of being cut off at the bottom of the screen
+        val scroller = androidx.core.widget.NestedScrollView(activity).apply {
+            isVerticalScrollBarEnabled = false
+            addView(wrap)
+        }
+        d.setContentView(scroller)
+        // open fully: a half-open (peeking) sheet looked cropped
+        d.behavior.skipCollapsed = true
+        d.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         d.setOnShowListener {
             d.findViewById<View>(MaterialR.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+            d.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         }
         return d
     }
