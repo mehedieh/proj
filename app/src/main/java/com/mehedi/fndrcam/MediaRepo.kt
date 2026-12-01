@@ -5,21 +5,32 @@ import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
 
-/** Finds the app's JPEG photos (current CKMRA folder plus the older FndrCam folder), newest first. */
+/**
+ * Finds the app's photos (current CKMRA folder plus the older FndrCam folder), newest first.
+ * JPEGs always; with [withDng] also DNG raw files (RAW captures and DNG exports).
+ */
 object MediaRepo {
 
-    fun photos(ctx: Context, limit: Int = 0): List<Uri> {
+    const val DNG_MIME = "image/x-adobe-dng"
+
+    fun photos(ctx: Context, limit: Int = 0, withDng: Boolean = false): List<Uri> = items(ctx, limit, withDng).map { it.first }
+
+    /** (uri, isDng) pairs. */
+    fun items(ctx: Context, limit: Int = 0, withDng: Boolean = true): List<Pair<Uri, Boolean>> {
         val base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val path = MediaStore.Images.Media.RELATIVE_PATH
-        val sel = "($path LIKE ? OR $path LIKE ?) AND ${MediaStore.Images.Media.MIME_TYPE} = ?"
-        val args = arrayOf("Pictures/CKMRA%", "Pictures/FndrCam%", "image/jpeg")
+        val mimeCol = MediaStore.Images.Media.MIME_TYPE
+        val sel = "($path LIKE ? OR $path LIKE ?) AND ($mimeCol = ?" + (if (withDng) " OR $mimeCol = ?)" else ")")
+        val args = if (withDng) arrayOf("Pictures/CKMRA%", "Pictures/FndrCam%", "image/jpeg", DNG_MIME)
+                   else arrayOf("Pictures/CKMRA%", "Pictures/FndrCam%", "image/jpeg")
         val order = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
-        val out = ArrayList<Uri>()
+        val out = ArrayList<Pair<Uri, Boolean>>()
         try {
-            ctx.contentResolver.query(base, arrayOf(MediaStore.Images.Media._ID), sel, args, order)?.use { c ->
+            ctx.contentResolver.query(base, arrayOf(MediaStore.Images.Media._ID, mimeCol), sel, args, order)?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val mCol = c.getColumnIndexOrThrow(mimeCol)
                 while (c.moveToNext()) {
-                    out.add(ContentUris.withAppendedId(base, c.getLong(idCol)))
+                    out.add(ContentUris.withAppendedId(base, c.getLong(idCol)) to (c.getString(mCol) == DNG_MIME))
                     if (limit > 0 && out.size >= limit) break
                 }
             }

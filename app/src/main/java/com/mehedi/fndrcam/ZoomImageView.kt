@@ -31,6 +31,15 @@ class ZoomImageView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet?
     private var lastFlingX = 0
     private var lastFlingY = 0
 
+    /**
+     * Swipe to the next (+1, swipe left) or previous (-1) photo while not zoomed. Return false if
+     * there is no photo that way: the image springs back.
+     */
+    var onSwipe: ((Int) -> Boolean)? = null
+    private var swiping = false
+    private var swipeX = 0f
+    private var flingDir = 0
+
     /** True while zoomed in: parents (pagers, sheets) should not steal the gesture. */
     val isZoomed get() = scale > 1.01f
 
@@ -54,15 +63,25 @@ class ZoomImageView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet?
     })
 
     private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(e: MotionEvent): Boolean { scroller.forceFinished(true); return true }
+        override fun onDown(e: MotionEvent): Boolean { scroller.forceFinished(true); swiping = false; swipeX = 0f; flingDir = 0; return true }
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-            if (!isZoomed) return false
+            if (!isZoomed) {
+                // not zoomed: a horizontal drag moves the photo sideways (swipe to change photos)
+                if (onSwipe == null || e2.pointerCount > 1) return false
+                val tdx = e2.x - (e1?.x ?: e2.x); val tdy = e2.y - (e1?.y ?: e2.y)
+                if (!swiping && kotlin.math.abs(tdx) > kotlin.math.abs(tdy) * 1.2f) swiping = true
+                if (swiping) { swipeX -= dx; translationX = swipeX; parent?.requestDisallowInterceptTouchEvent(true) }
+                return swiping
+            }
             user.postTranslate(-dx, -dy)
             apply(clamp = true)
             return true
         }
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-            if (!isZoomed) return false
+            if (!isZoomed) {
+                if (swiping && kotlin.math.abs(vx) > 1200f * resources.displayMetrics.density / 2f) flingDir = if (vx < 0) 1 else -1
+                return swiping
+            }
             lastFlingX = 0; lastFlingY = 0
             scroller.fling(0, 0, vx.toInt(), vy.toInt(), -100000, 100000, -100000, 100000)
             postInvalidateOnAnimation()
@@ -148,12 +167,29 @@ class ZoomImageView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet?
     override fun onTouchEvent(e: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(e)
         if (!scaleDetector.isInProgress) gestures.onTouchEvent(e)
+        if (scaleDetector.isInProgress && swiping) { swiping = false; springBack() }
+        if ((e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) && swiping) {
+            swiping = false
+            val dir = when {
+                flingDir != 0 -> flingDir
+                swipeX < -width * 0.22f -> 1
+                swipeX > width * 0.22f -> -1
+                else -> 0
+            }
+            if (dir == 0 || onSwipe?.invoke(dir) != true) springBack()
+            return true
+        }
         // keep the gesture while zoomed or pinching
         if (isZoomed || e.pointerCount > 1) parent?.requestDisallowInterceptTouchEvent(true)
         return true
     }
 
     override fun performClick(): Boolean { super.performClick(); return true }
+
+    private fun springBack() {
+        swipeX = 0f
+        animate().translationX(0f).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
+    }
 
     @Suppress("unused")
     private fun clampScale(v: Float) = max(1f, min(maxScale, v))

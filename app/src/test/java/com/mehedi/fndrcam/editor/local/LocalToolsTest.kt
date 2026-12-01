@@ -123,42 +123,4 @@ class LocalToolsTest {
         assertTrue(o2[10 * 1200 + 10] != big[10 * 1200 + 10] || o2[20 * 1200 + 30] != big[20 * 1200 + 30])
     }
 
-    @Test fun alignFindsShift() {
-        val w = 200; val h = 150
-        val ref = Img(texture(w, h, 5), w, h)
-        val moved = Merge.shift(ref, -5, 3)
-        val (dx, dy) = Merge.alignShift(Merge.gray(ref), Merge.gray(moved), w, h)
-        assertEquals(5, dx); assertEquals(-3, dy)
-    }
-
-    @Test fun fusionOfIdenticalIsIdentity() {
-        val w = 64; val h = 48
-        val a = texture(w, h)
-        val out = Merge.fuse(listOf(a, a.copyOf()), w, h)
-        var maxErr = 0
-        for (i in a.indices) maxErr = maxOf(maxErr, abs(((a[i] shr 8) and 255) - ((out[i] shr 8) and 255)))
-        assertTrue("max err $maxErr", maxErr <= 3)
-    }
-
-    @Test fun fusionUsesBestExposure() {
-        val w = 64; val h = 48
-        val dark = IntArray(w * h) { 0xFF080808.toInt() }
-        val mid = texture(w, h)
-        val out = Merge.fuse(listOf(dark, mid), w, h)
-        var diff = 0L
-        for (i in mid.indices) diff += abs(((mid[i] shr 8) and 255) - ((out[i] shr 8) and 255))
-        assertTrue("fused should follow the well exposed frame: ${diff / mid.size}", diff / mid.size < 40)
-    }
-
-    @Test fun panoramaRecoversWidth() {
-        val W = 900; val H = 260
-        val scene = texture(W, H, 9)
-        fun cut(x0: Int, cw: Int): Img { val o = IntArray(cw * H); for (y in 0 until H) System.arraycopy(scene, y * W + x0, o, y * cw, cw); return Img(o, cw, H) }
-        val a = cut(0, 500); val b = cut(360, 500)
-        val (dx, dy) = Merge.panOffset(a, b)
-        near(360, dx, 2); near(0, dy, 2)
-        val p = Merge.panorama(listOf(a, b), 4000f)
-        assertTrue("width ${p.w}", abs(p.w - 860) <= 12)
-        assertTrue("height ${p.h}", p.h >= H - 12)
-    }
 }

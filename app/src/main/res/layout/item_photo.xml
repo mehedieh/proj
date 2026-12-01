@@ -1,7 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- gallery cell: square photo + RAW badge for DNG files -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="124dp"
-    android:layout_margin="2dp"
-    android:scaleType="centerCrop"
-    android:background="#111111" />
+    android:layout_margin="2dp">
+
+    <ImageView
+        android:id="@+id/photo"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:background="#111111" />
+
+    <TextView
+        android:id="@+id/badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="5dp"
+        android:background="@drawable/timer_chip"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="2dp"
+        android:fontFamily="monospace"
+        android:textStyle="bold"
+        android:textColor="#FFD4F56A"
+        android:textSize="9sp"
+        android:text="RAW"
+        android:visibility="gone" />
+</FrameLayout>

@@ -147,21 +147,39 @@ class EditSlider @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         canvas.drawRoundRect(vx - tw / 2, ty - th / 2, vx + tw / 2, ty + th / 2, tw / 2, tw / 2, thumbEdge)
     }
 
+    private val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+    private var downX = 0f
+    /** true once the gesture is known to be a scroll of the panel: the value must not change. */
+    private var scrolling = false
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!isEnabled) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
+                // don't grab yet: the panel must still be able to scroll from here
                 downOnReset = resetRect.contains(e.x, e.y)
-                val now = System.currentTimeMillis()
-                if (now - lastTap < 280 && !downOnReset) { reset(); lastTap = 0; return true }
-                lastTap = now
-                lastX = e.x; downY = e.y; dragging = false
+                lastX = e.x; downX = e.x; downY = e.y; dragging = false; scrolling = false
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (scrolling) return false
+                if (!dragging) {
+                    val tdx = abs(e.x - downX); val tdy = abs(e.y - downY)
+                    if (tdy > slop && tdy >= tdx * 0.8f) {
+                        // vertical: hand the gesture to the scrolling panel, value unchanged
+                        scrolling = true
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return false
+                    }
+                    if (tdx > slop && tdx > tdy * 1.5f) {
+                        dragging = true
+                        lastX = e.x          // start from here: no jump by the slop distance
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        return true
+                    }
+                    return true
+                }
                 val dx = e.x - lastX
-                if (!dragging && abs(e.x - lastX) > 4f * d) dragging = true
                 if (dragging) {
                     // fine mode: the further the finger is from the row vertically, the slower
                     val away = abs(e.y - height / 2f)
@@ -172,12 +190,18 @@ class EditSlider @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (scrolling) { scrolling = false; return false }
                 if (downOnReset && resetRect.contains(e.x, e.y)) { reset(); return true }
                 if (dragging) onChange?.invoke(value, true)
+                else {
+                    // a still tap: double tap resets
+                    val now = System.currentTimeMillis()
+                    if (now - lastTap < 300) { reset(); lastTap = 0 } else lastTap = now
+                }
                 dragging = false
                 performClick()
             }
-            MotionEvent.ACTION_CANCEL -> { if (dragging) onChange?.invoke(value, true); dragging = false }
+            MotionEvent.ACTION_CANCEL -> { if (dragging) onChange?.invoke(value, true); dragging = false; scrolling = false }
         }
         return true
     }
@@ -233,6 +257,10 @@ class CurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
     var points: List<Pair<Float, Float>> = listOf(0f to 0f, 1f to 1f)
         set(v) { field = v.sortedBy { it.first }; invalidate() }
     var channelColor = Color.WHITE
+    private val cSlop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+    private var cDownX = 0f
+    private var cDownY = 0f
+    private var cMoved = false
         set(v) { field = v; invalidate() }
     /** points, finished */
     var onChange: ((List<Pair<Float, Float>>, Boolean) -> Unit)? = null
@@ -275,23 +303,20 @@ class CurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         val fy = ((b.bottom - e.y) / b.height())
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
+                cDownX = e.x; cDownY = e.y; cMoved = false
                 active = points.indices.minByOrNull { hypot(points[it].first - fx, points[it].second - fy) } ?: -1
-                if (active >= 0 && hypot(points[active].first - fx, points[active].second - fy) > 0.08f) {
-                    // add a new point on the curve under the finger
-                    val s = Spline.sample(points, 256)
-                    val nx = fx.coerceIn(0.01f, 0.99f)
-                    val ny = s[(nx * 255).toInt()]
-                    val l = points + (nx to ny)
-                    points = l
-                    active = points.indexOfFirst { it.first == nx }
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                }
+                if (active >= 0 && hypot(points[active].first - fx, points[active].second - fy) <= 0.1f) {
+                    // started on a point: it's a drag of that point
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                } else active = -1       // elsewhere: wait — a tap adds a point, a vertical swipe scrolls
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (active < 0) return true
+                if (active < 0) {
+                    if (hypot(e.x - cDownX, e.y - cDownY) > cSlop) { cMoved = true; return false }
+                    return true
+                }
                 val outside = fy < -0.12f || fy > 1.12f
                 val isEnd = active == 0 || active == points.size - 1
                 if (outside && !isEnd && points.size > 2) {
@@ -310,9 +335,22 @@ class CurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
                 onChange?.invoke(points, false)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (active < 0 && !cMoved && e.actionMasked == MotionEvent.ACTION_UP) {
+                    // tap on the curve area: add a point on the curve under the finger
+                    val s = Spline.sample(points, 256)
+                    val nx = fx.coerceIn(0.01f, 0.99f)
+                    if (points.none { abs(it.first - nx) < 0.03f }) {
+                        points = points + (nx to s[(nx * 255).toInt()])
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onChange?.invoke(points, true)
+                    }
+                    performClick()
+                    return true
+                }
+                val wasDragging = active >= 0
                 active = -1
                 invalidate()
-                onChange?.invoke(points, true)
+                if (wasDragging) onChange?.invoke(points, true)
                 performClick()
             }
         }
@@ -368,19 +406,39 @@ class ColorWheelView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet
         val cx = width / 2f; val r = radius(); val cy = r + 4f * d
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
-                val now = System.currentTimeMillis()
-                if (now - lastTap < 280) { set(hue, 0f); onChange?.invoke(hue, 0f, true); lastTap = 0; return true }
-                lastTap = now
-                update(e.x - cx, e.y - cy, r, false)
+                wDownX = e.x; wDownY = e.y; wMoved = false
+                // grab only when starting on the handle; elsewhere a tap sets, a swipe scrolls the panel
+                val a = Math.toRadians(hue.toDouble())
+                val hx = cx + (cos(a) * sat / 100f * r).toFloat(); val hy = cy - (sin(a) * sat / 100f * r).toFloat()
+                wGrab = hypot(e.x - hx, e.y - hy) < 26f * d
+                if (wGrab) parent?.requestDisallowInterceptTouchEvent(true)
             }
-            MotionEvent.ACTION_MOVE -> update(e.x - cx, e.y - cy, r, false)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { onChange?.invoke(hue, sat, true); performClick() }
+            MotionEvent.ACTION_MOVE -> {
+                if (wGrab) update(e.x - cx, e.y - cy, r, false)
+                else if (hypot(e.x - wDownX, e.y - wDownY) > wSlop) { wMoved = true; return false }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (wGrab) onChange?.invoke(hue, sat, true)
+                else if (!wMoved) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastTap < 300) { set(hue, 0f); onChange?.invoke(hue, 0f, true); lastTap = 0 }
+                    else { lastTap = now; update(e.x - cx, e.y - cy, r, false); onChange?.invoke(hue, sat, true) }
+                }
+                wGrab = false
+                performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> { if (wGrab) onChange?.invoke(hue, sat, true); wGrab = false }
         }
         return true
     }
 
     override fun performClick(): Boolean { super.performClick(); return true }
+
+    private val wSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var wDownX = 0f
+    private var wDownY = 0f
+    private var wMoved = false
+    private var wGrab = false
 
     private fun update(dx: Float, dy: Float, r: Float, done: Boolean) {
         var h = Math.toDegrees(atan2(-dy.toDouble(), dx.toDouble())).toFloat()

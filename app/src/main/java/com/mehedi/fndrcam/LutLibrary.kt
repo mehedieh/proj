@@ -173,6 +173,16 @@ object LutLibrary {
         return lookForFile(file)
     }
 
+    /** Saves a baked 512 × 512 LUT (e.g. an edit captured as a filter) as a new custom look. */
+    fun saveLook(ctx: Context, name: String, bmp: Bitmap): Look {
+        val clean = name.uppercase(Locale.US).replace(Regex("[^A-Z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim().take(24).ifEmpty { "MY FILTER" }
+        val file = File(dir(ctx), "${System.currentTimeMillis()}_${clean.replace(' ', '_')}.png")
+        FileOutputStream(file).use { out ->
+            if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) throw ImportException("Could not save the filter")
+        }
+        return lookForFile(file)
+    }
+
     private fun queryName(ctx: Context, uri: Uri): String? = try {
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null

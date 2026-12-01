@@ -12,6 +12,14 @@
         android:layout_height="match_parent"
         android:contentDescription="Photo. Pinch to zoom, double tap for 100 percent, press and hold to see the original." />
 
+    <!-- the photo's thumbnail, shown at once while the full image decodes (hidden after the first GL frame) -->
+    <ImageView
+        android:id="@+id/placeholder"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter"
+        android:importantForAccessibility="no" />
+
     <!-- handles of the active tool (masks, blur, retouch, censor); passes touches through otherwise -->
     <com.mehedi.fndrcam.editor.ui.ToolOverlayView
         android:id="@+id/toolOverlay"

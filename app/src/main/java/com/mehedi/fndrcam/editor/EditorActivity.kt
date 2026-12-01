@@ -85,12 +85,13 @@ class EditorActivity : AppCompatActivity() {
     internal val ui = Handler(Looper.getMainLooper())
 
     private var category = 0
+    internal val currentCategory get() = category
     private val categories = listOf(
         Triple(R.drawable.ic_e_light, "Light", "Basic"),
         Triple(R.drawable.ic_e_color, "Color", "Mixer"),
         Triple(R.drawable.ic_e_effects, "Effects", "Detail"),
         Triple(R.drawable.ic_e_looks, "Looks", "Profiles"),
-        Triple(R.drawable.ic_e_tools, "Tools", "7 tools")
+        Triple(R.drawable.ic_e_tools, "Tools", "5 tools")
     )
     private var curveChannel = 0
     private var hslBand = 0
@@ -125,7 +126,8 @@ class EditorActivity : AppCompatActivity() {
             val rootH = b.root.height
             val catH = (b.categoryRow.parent as? View)?.height ?: dp(56)
             val above = b.topBar.bottom + catH + b.bottomArea.paddingBottom + dp(8)
-            val photoStrip = if (wide) 0 else dp(140)
+            // keep a real view of the photo: at least 220dp or 30% of the screen
+            val photoStrip = if (wide) 0 else max(dp(220), (rootH * 0.30f).toInt())
             rootH - above - photoStrip
         }
         b.bottomArea.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updatePhotoInsets() }
@@ -139,6 +141,8 @@ class EditorActivity : AppCompatActivity() {
         b.glView.onHistogram = { h, top, bottom -> runOnUiThread { onHistogram(h, top, bottom) } }
         b.glView.onGlError = { msg -> runOnUiThread { showError(msg) } }
         setupGestures()
+        // the panel is usable at once; values are filled in when the saved edit loads
+        showCategory(0)
         overlay.imageRect = { b.glView.imageRectOnScreen() }
         overlay.passThrough = { e -> viewerTouch(e) }
         b.glView.onViewChanged = { overlay.invalidate() }
@@ -198,6 +202,8 @@ class EditorActivity : AppCompatActivity() {
         val rootH = b.root.height
         if (rootH == 0) return
         val top = b.topBar.bottom
+        // the thumbnail sits exactly where the photo will be
+        if (wide) b.placeholder.setPadding(0, top, b.bottomArea.width, 0) else b.placeholder.setPadding(0, top, 0, b.bottomArea.height)
         if (wide) {
             b.glView.setInsets(0, top, b.bottomArea.width, 0)
         } else {
@@ -226,6 +232,17 @@ class EditorActivity : AppCompatActivity() {
     // ---------- loading ----------
     private fun load() {
         b.shimmer.visibility = View.VISIBLE
+        b.glView.onFirstImage = {
+            // the real photo is on screen: drop the thumbnail
+            b.placeholder.animate().alpha(0f).setDuration(120).withEndAction { b.placeholder.visibility = View.GONE }.start()
+        }
+        io.execute {
+            // thumbnail first (MediaStore keeps these cached): something to look at within a frame or two
+            try {
+                val t = contentResolver.loadThumbnail(uri, android.util.Size(768, 768), null)
+                runOnUiThread { if (b.placeholder.visibility == View.VISIBLE) { b.placeholder.setImageBitmap(t); b.shimmer.visibility = View.GONE } }
+            } catch (e: Exception) {}
+        }
         io.execute {
             try {
                 readTitle()
@@ -322,6 +339,8 @@ class EditorActivity : AppCompatActivity() {
     internal fun setState(s: EditState, label: String?, finished: Boolean) {
         val lookChanged = s.lookId != state.lookId || loadedLutFor == null
         val prevLocal = state.local
+        // B&W on/off changes which sliders the Color panel shows: rebuild it next time
+        if ((state[P.BW] > 0.5f) != (s[P.BW] > 0.5f)) panelCache.remove(1)
         state = s
         b.glView.setState(s)
         if (s.local != prevLocal) onLocalChanged(prevLocal, s.local)
@@ -330,7 +349,7 @@ class EditorActivity : AppCompatActivity() {
             history.commit(label, s)
             ui.removeCallbacks(saveLater)
             ui.postDelayed(saveLater, 600)
-            refreshCategoryBadges()
+            refreshCategoryBadges()   // subtitle text only (cheap)
         }
     }
 
@@ -517,8 +536,7 @@ class EditorActivity : AppCompatActivity() {
                     isSelected = true
                 }
                 row.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(6) })
-                pill.alpha = 0f
-                pill.animate().alpha(1f).setDuration(MatteTokens.dur(this, MatteTokens.MEDIUM)).start()
+                selectedPill = pill
             } else {
                 val btn = MatteIconButton(this).apply {
                     setImageResource(c.first)
@@ -535,36 +553,68 @@ class EditorActivity : AppCompatActivity() {
         1 -> "Mixer"
         2 -> "Detail"
         3 -> if (looksPanel.mode == 1) "Presets" else "Profiles"
-        else -> if (::tools.isInitialized && tools.active != null) tools.active!!.title else "7 tools"
+        else -> if (::tools.isInitialized && tools.active != null) tools.active!!.title else "5 tools"
     }
 
-    internal fun refreshCategoryBadges() = buildCategories()
+    private var selectedPill: MattePill? = null
+
+    /** Updates the selected category's subtitle in place (no rebuild, no animation). */
+    internal fun refreshCategoryBadges() {
+        val c = categories.getOrNull(category) ?: return
+        selectedPill?.set(c.first, c.second, subtitleFor(category))
+    }
+
+    // Built panels are kept and re-used: switching tabs or undoing only updates values in place.
+    private val panelCache = HashMap<Int, View>()
+
+    /** Pushes the current state into every control of a cached panel (sliders, curve, wheels, WB). */
+    private fun syncPanel(v: View) {
+        when (v) {
+            is EditSlider -> (v.tag as? P)?.let { v.setValue(state[it]) }
+            is CurveView -> if (v.tag == "curve") v.points = state.curves.channel(curveChannel)
+            is ColorWheelView -> (v.tag as? Pair<*, *>)?.let { (h, sat) -> if (h is P && sat is P) v.set(state[h], state[sat]) }
+            is MatteSegmentedControl -> if (v.tag == "wb") v.select(if (state[P.TEMP] != 0f || state[P.TINT] != 0f) 2 else 0, false)
+            is ViewGroup -> for (k in 0 until v.childCount) syncPanel(v.getChildAt(k))
+        }
+    }
 
     internal fun showCategory(i: Int, keepScroll: Boolean = false) {
         if (i != 4 && ::tools.isInitialized && tools.active != null) tools.close(showList = false)
-        val sameTab = i == category
+        val newTab = i != category || b.categoryRow.childCount == 0
         category = i
-        buildCategories()
+        if (newTab) buildCategories() else refreshCategoryBadges()
         val host = b.sheet.content
-        val oldScroll = (host.getChildAt(0) as? ScrollView)?.scrollY ?: 0
-        host.removeAllViews()
-        val v = when (i) {
-            0 -> scroll(lightPanel())
-            1 -> scroll(colorPanel())
-            2 -> scroll(effectsPanel())
-            3 -> looksPanel.build()
-            else -> if (tools.active != null) tools.panel() else scroll(toolsPanel())
+        val current = host.getChildAt(0)
+        val oldScroll = (current as? ScrollView)?.scrollY ?: 0
+        // Light / Color / Effects are built once and kept; Looks and Tools change shape, so they rebuild
+        val cacheable = i in 0..2
+        var v = if (cacheable) panelCache[i] else null
+        if (v != null) {
+            syncPanel(v)
+        } else {
+            v = when (i) {
+                0 -> scroll(lightPanel())
+                1 -> scroll(colorPanel())
+                2 -> scroll(effectsPanel())
+                3 -> looksPanel.build()
+                else -> if (tools.active != null) tools.panel() else scroll(toolsPanel())
+            }
+            if (cacheable) panelCache[i] = v
         }
-        host.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (keepScroll || sameTab) (v as? ScrollView)?.let { sv -> sv.post { sv.scrollTo(0, if (keepScroll) oldScroll else 0) } }
-        if (!keepScroll) {
-            // short cross-fade so switching panels doesn't flash
-            v.alpha = 0f
-            v.translationY = dp(8).toFloat()
-            v.animate().alpha(1f).translationY(0f).setDuration(MatteTokens.dur(this, MatteTokens.FAST)).start()
+        if (current !== v) {
+            host.removeAllViews()
+            (v.parent as? ViewGroup)?.removeView(v)
+            host.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        if (keepScroll && v !== current) (v as? ScrollView)?.let { sv -> sv.post { sv.scrollTo(0, oldScroll) } }
+        if (newTab) {
+            // quick fade only (the old translate + rebuild made switching feel slow)
+            v.animate().cancel()
+            v.alpha = 0.35f
+            v.animate().alpha(1f).setDuration(MatteTokens.dur(this, 110)).start()
         }
         // a collapsed panel can't show its content: open it to half when a panel is chosen
-        if (!wide && b.sheet.snap == MatteSheet.Snap.COLLAPSED && !keepScroll) b.sheet.snapTo(MatteSheet.Snap.HALF, true)
+        if (!wide && b.sheet.snap == MatteSheet.Snap.COLLAPSED && newTab) b.sheet.snapTo(MatteSheet.Snap.HALF, true)
     }
 
     private fun scroll(content: View): ScrollView = ScrollView(this).apply {
@@ -588,6 +638,7 @@ class EditorActivity : AppCompatActivity() {
 
     /** A precision slider bound to one parameter. */
     internal fun slider(p: P, glyph: String = "", label: String = p.label): EditSlider = EditSlider(this).apply {
+        tag = p   // lets syncPanel() update it in place
         configure(label, glyph, p.min, p.max, p.def, p.decimals, if (p == P.LOOK_AMOUNT) "%" else "")
         setValue(state[p])
         onChange = { v, done -> setState(state.with(p, v), label, done) }
@@ -606,7 +657,7 @@ class EditorActivity : AppCompatActivity() {
         c.addView(header("Tone curve"))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val chips = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val curve = CurveView(this)
+        val curve = CurveView(this).apply { tag = "curve" }
         val names = listOf("RGB", "R", "G", "B")
         val colors = listOf(Color.WHITE, Color.rgb(255, 90, 80), Color.rgb(90, 220, 110), Color.rgb(90, 140, 255))
         val chipViews = ArrayList<MatteChip>()
@@ -664,7 +715,7 @@ class EditorActivity : AppCompatActivity() {
     private fun colorPanel(): View {
         val c = column()
         c.addView(header("White balance"))
-        val wb = MatteSegmentedControl(this)
+        val wb = MatteSegmentedControl(this).apply { tag = "wb" }
         val custom = state[P.TEMP] != 0f || state[P.TINT] != 0f
         wb.setOptions(listOf("As shot", "Auto", "Custom"), if (custom) 2 else 0)
         wb.onSelect = { i ->
@@ -692,34 +743,48 @@ class EditorActivity : AppCompatActivity() {
         c.addView(slider(P.HUE))
 
         c.addView(header("Color mixer"))
-        val bands = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        // 8 equal slots across the full width: dots never overflow or get clipped
+        val bands = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
         val bandColors = listOf("#FF453A", "#FF9F0A", "#FFD60A", "#32D74B", "#64D2FF", "#0A84FF", "#BF5AF2", "#FF2D92")
         val sliders = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val dots = ArrayList<View>()
+        val bandName = TextView(this).apply {
+            textSize = MatteTokens.TYPE_LABEL; setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA)); setPadding(0, dp(4), 0, 0)
+        }
+        fun dotBg(col: Int, on: Boolean) = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(col)
+            setStroke(dp(if (on) 3 else 1), if (on) Color.WHITE else MatteTokens.white(0.25f))
+        }
         fun showBand(i: Int) {
             hslBand = i
-            dots.forEachIndexed { k, v -> v.alpha = if (k == i) 1f else 0.45f; v.scaleX = if (k == i) 1.15f else 1f; v.scaleY = v.scaleX }
-            sliders.removeAllViews()
+            dots.forEachIndexed { k, v ->
+                v.background = dotBg(Color.parseColor(bandColors[k]), k == i)
+                v.alpha = if (k == i) 1f else 0.7f
+            }
             val name = P.HSL_BANDS[i]
-            sliders.addView(slider(P.hue[i], "", "$name hue"))
-            sliders.addView(slider(P.sat[i], "", "$name saturation"))
-            sliders.addView(slider(P.lum[i], "", "$name luminance"))
+            bandName.text = name
+            sliders.removeAllViews()
+            sliders.addView(slider(P.hue[i], "", "Hue"))
+            sliders.addView(slider(P.sat[i], "", "Saturation"))
+            sliders.addView(slider(P.lum[i], "", "Luminance"))
         }
         for ((i, col) in bandColors.withIndex()) {
+            val slot = FrameLayout(this)
             val dot = View(this).apply {
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(Color.parseColor(col))
-                    setStroke(dp(1), MatteTokens.white(0.3f))
-                }
                 contentDescription = P.HSL_BANDS[i]
                 isClickable = true
                 setOnClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); showBand(i) }
             }
+            slot.addView(dot, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
             dots.add(dot)
-            bands.addView(dot, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10); topMargin = dp(6) })
+            bands.addView(slot, LinearLayout.LayoutParams(0, dp(44), 1f))
         }
-        c.addView(bands)
+        c.addView(bands, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        c.addView(bandName)
         c.addView(sliders)
         showBand(hslBand)
 
@@ -727,6 +792,7 @@ class EditorActivity : AppCompatActivity() {
         val wheels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun wheel(title: String, hp: P, sp: P): ColorWheelView = ColorWheelView(this).apply {
             this.title = title
+            tag = hp to sp
             set(state[hp], state[sp])
             contentDescription = "$title color wheel"
             onChange = { h, s, done -> setState(state.with(hp, h).with(sp, s), "Color grading", done) }
@@ -779,20 +845,14 @@ class EditorActivity : AppCompatActivity() {
             Tool(R.drawable.ic_e_masks, "Masks", countLabel(state.local.masks.size, "mask", "Radial, linear, brush, luminance, colour"), true) {
                 this.tools.open(ToolsController.T.MASKS)
             },
-            Tool(R.drawable.ic_e_blur, "Lens blur", if (state.local.blur.on) "On · radial or linear focus" else "Blur the background around a focus area", true) {
-                this.tools.open(ToolsController.T.BLUR)
-            },
             Tool(R.drawable.ic_e_retouch, "Retouch", countLabel(state.local.spots.size, "spot", "Heal spots and blemishes"), true) {
                 this.tools.open(ToolsController.T.RETOUCH)
             },
-            Tool(R.drawable.ic_e_censor, "Censor", countLabel(state.local.censors.size, "area", "Pixelate, blur or black out areas"), true) {
-                this.tools.open(ToolsController.T.CENSOR)
+            Tool(R.drawable.ic_e_effects, "Grain", if (state[P.GRAIN] > 0f) "On · amount ${state[P.GRAIN].toInt()}" else "Film grain looks: fine to heavy", true) {
+                this.tools.open(ToolsController.T.GRAIN)
             },
             Tool(R.drawable.ic_e_frames, "Frames", if (state.local.frame.on) "On · ${state.local.frame.style.label}" else "Borders and canvas ratios", true) {
                 this.tools.open(ToolsController.T.FRAMES)
-            },
-            Tool(R.drawable.ic_e_merge, "Merge", "HDR and panorama from several photos · saves a new copy", true) {
-                startActivity(Intent(this, MergeActivity::class.java).putExtra("uri", uri.toString()))
             }
         )
         for (t in tools) {
@@ -880,7 +940,12 @@ class EditorActivity : AppCompatActivity() {
         })
         edits.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
         edits.addView(Sheets.pill(this, R.drawable.ic_e_undo, "Reset all") { replaceState(EditState(), "Reset all"); dialog?.dismiss() })
-        col.addView(edits)
+        col.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(edits) })
+        val more = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        more.addView(Sheets.pill(this, R.drawable.ic_e_star, "Save as filter") { dialog?.dismiss(); looksPanel.saveAsFilter() })
+        more.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
+        more.addView(Sheets.pill(this, R.drawable.ic_e_looks, "Save as preset") { dialog?.dismiss(); showCategory(3); looksPanel.openPresets() })
+        col.addView(more)
         dialog = Sheets.dialog(this, col)
         dialog.show()
     }

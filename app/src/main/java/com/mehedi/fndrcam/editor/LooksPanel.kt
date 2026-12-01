@@ -118,6 +118,8 @@ class LooksPanel(private val a: EditorActivity) {
             importCube.launch(arrayOf("*/*"))
         })
         row.addView(View(a), LinearLayout.LayoutParams(a.dp(8), 1))
+        row.addView(Sheets.pill(a, R.drawable.ic_e_star, "Save edit as filter") { saveAsFilter() })
+        row.addView(View(a), LinearLayout.LayoutParams(a.dp(8), 1))
         val autoId = a.store.exportPrefs().getString("autoLook", null)
         val auto = MattePill(a).apply {
             set(0, if (autoId != null && autoId == current) "Auto-apply: on" else "Auto-apply to new photos", null)
@@ -133,6 +135,41 @@ class LooksPanel(private val a: EditorActivity) {
         }
         row.addView(auto)
         col.addView(HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+    }
+
+    /**
+     * Turns the current edit (look + light + colour, incl. RAW / DNG photos) into a reusable filter
+     * that shows up in Profiles for every photo. Sharpening, grain, vignette and masks are not part
+     * of a filter (they depend on position); save a preset to keep those too.
+     */
+    fun saveAsFilter() {
+        val input = EditText(a).apply { hint = "Filter name"; setSingleLine() }
+        AlertDialog.Builder(a).setTitle("Save edit as filter")
+            .setMessage("Colour and tone become a filter you can use on any photo. Sharpening, grain, vignette and masks aren't included (use a preset for those).")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().trim().ifEmpty { "My filter" }
+                val st = a.state
+                val src = a.looks.firstOrNull { it.id == st.lookId }?.source
+                a.toast("Saving filter…")
+                a.io.execute {
+                    try {
+                        val lut = src?.let { LutLibrary.open(a, it).use { s -> android.graphics.BitmapFactory.decodeStream(s) } }
+                        val baked = com.mehedi.fndrcam.editor.gl.Exporter(a).bakeFilter(st, lut)
+                        lut?.recycle()
+                        val look = LutLibrary.saveLook(a, name, baked)
+                        baked.recycle()
+                        a.looks = LutLibrary.all(a)
+                        a.runOnUiThread {
+                            a.toast("Saved filter ${look.name} · find it in Profiles")
+                            if (a.currentCategory == 3) a.showCategory(3)
+                        }
+                    } catch (e: Exception) {
+                        a.runOnUiThread { a.toast("Couldn't save the filter") }
+                    }
+                }
+            }.show()
     }
 
     private fun card(look: Look, selected: Boolean, fav: Boolean): View {
@@ -257,6 +294,13 @@ class LooksPanel(private val a: EditorActivity) {
         col.addView(Sheets.body(a, "Long-press a preset to rename, move or delete it").apply { setPadding(0, a.dp(6), 0, a.dp(8)) })
         col.addView(Sheets.pill(a, R.drawable.ic_e_star, "Save current edit as preset") { savePreset(list) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    /** Switches to Presets and asks for a name for the current edit. */
+    fun openPresets() {
+        mode = 1
+        a.showCategory(3)
+        savePreset(a.store.presets())
     }
 
     private fun savePreset(list: List<Preset>) {

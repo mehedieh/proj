@@ -11,6 +11,7 @@ import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES20
 import com.mehedi.fndrcam.editor.EditState
+import com.mehedi.fndrcam.editor.P
 import com.mehedi.fndrcam.editor.Imaging
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -67,6 +68,40 @@ class Exporter(private val ctx: Context) {
         progress(1f)
         return out
     }
+
+    /**
+     * Captures the edit's colour as a 64³ LUT (512 × 512, the app's look format): an identity grid is
+     * developed with only the colour / tone part of [state]. Things that depend on neighbouring
+     * pixels or position (sharpening, noise reduction, grain, glow, halation, vignette, masks,
+     * retouch) can't live in a LUT and are left out. Highlights / shadows / clarity act per pixel here.
+     */
+    fun bakeFilter(state: EditState, lut: Bitmap?): Bitmap {
+        val n = 64
+        val px = IntArray(512 * 512)
+        for (b in 0 until n) for (g in 0 until n) for (r in 0 until n) {
+            val x = (b % 8) * n + r; val y = (b / 8) * n + g
+            px[y * 512 + x] = (0xFF shl 24) or (q(r) shl 16) or (q(g) shl 8) or q(b)
+        }
+        // guides = the pixels themselves (no blur): local tone terms become per-colour curves
+        val large = IntArray(px.size) { i ->
+            val c = px[i]
+            val rr = ((c shr 16) and 255); val gg = ((c shr 8) and 255); val bb = c and 255
+            val l = (rr * 0.2126f + gg * 0.7152f + bb * 0.0722f).toInt().coerceIn(0, 255)
+            (0xFF shl 24) or (l shl 16) or (minOf(rr, minOf(gg, bb)) shl 8) or maxOf(rr, maxOf(gg, bb))
+        }
+        val guides = Imaging.Guides(512, 512, px, 512, 512, large)
+        var s = state.copy(local = com.mehedi.fndrcam.editor.local.LocalOps())
+        for (p in listOf(P.SHARP_AMOUNT, P.NR_LUMA, P.NR_COLOR, P.GRAIN, P.GLOW, P.HALATION, P.VIGNETTE,
+                P.TEXTURE, P.CLARITY, P.STRUCTURE)) s = s.with(p, p.def)
+        val src = Bitmap.createBitmap(px, 512, 512, Bitmap.Config.ARGB_8888)
+        try {
+            return renderBitmap(src, s, lut, guides, null) {}
+        } finally {
+            src.recycle()
+        }
+    }
+
+    private fun q(i: Int) = (i * 255 + 31) / 63
 
     /** Decodes the original (EXIF orientation applied). Falls back to smaller sizes if memory is short. */
     private fun decodeUpright(uri: Uri, maxLongSide: Int): Bitmap {

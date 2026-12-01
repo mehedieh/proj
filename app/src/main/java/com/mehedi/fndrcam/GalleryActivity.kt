@@ -14,6 +14,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
@@ -25,6 +26,7 @@ class GalleryActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityGalleryBinding
     private val items = mutableListOf<Uri>()
+    private val dng = HashSet<Uri>()
     private val io = Executors.newFixedThreadPool(3)
     private val cache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -81,13 +83,16 @@ class GalleryActivity : AppCompatActivity() {
     @SuppressLint("NotifyDataSetChanged")
     private fun load() {
         io.execute {
-            val list = MediaRepo.photos(this)
+            val all = MediaRepo.items(this)
+            val list = all.map { it.first }
+            val raws = all.filter { it.second }.map { it.first }.toSet()
             RecycleBin.purgeExpired(this)
             val binCount = RecycleBin.count(this)
             runOnUiThread {
                 b.binButton.text = if (binCount > 0) "BIN · $binCount" else "BIN"
                 items.clear()
                 items.addAll(list)
+                dng.clear(); dng.addAll(raws)
                 b.empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
                 b.title.text = if (items.isEmpty()) "FILM ROLL" else "FILM ROLL · ${items.size} EXPOSED"
                 b.grid.adapter?.notifyDataSetChanged()
@@ -96,11 +101,11 @@ class GalleryActivity : AppCompatActivity() {
     }
 
     inner class Adapter : RecyclerView.Adapter<Adapter.VH>() {
-        inner class VH(val img: ImageView) : RecyclerView.ViewHolder(img)
+        inner class VH(val box: View, val img: ImageView, val badge: TextView) : RecyclerView.ViewHolder(box)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_photo, parent, false) as ImageView
-            return VH(v)
+            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_photo, parent, false)
+            return VH(v, v.findViewById(R.id.photo), v.findViewById(R.id.badge))
         }
 
         override fun getItemCount() = items.size
@@ -109,12 +114,13 @@ class GalleryActivity : AppCompatActivity() {
             val uri = items[position]
             val key = uri.toString()
             holder.img.tag = key
+            holder.badge.visibility = if (uri in dng) View.VISIBLE else View.GONE
             // square cells that follow the column count
             val span = (b.grid.layoutManager as? GridLayoutManager)?.spanCount ?: 3
             val side = if (b.grid.width > 0) b.grid.width / span else resources.displayMetrics.widthPixels / span
             val m = (4 * resources.displayMetrics.density).toInt()
-            val lp = holder.img.layoutParams
-            if (lp.height != side - m) { lp.height = side - m; holder.img.layoutParams = lp }
+            val lp = holder.box.layoutParams
+            if (lp.height != side - m) { lp.height = side - m; holder.box.layoutParams = lp }
             val cached = cache.get(key)
             if (cached != null) {
                 holder.img.setImageBitmap(cached)
@@ -128,7 +134,8 @@ class GalleryActivity : AppCompatActivity() {
                     }
                 }
             }
-            holder.img.setOnClickListener {
+            holder.box.contentDescription = if (uri in dng) "RAW photo" else "Photo"
+            holder.box.setOnClickListener {
                 startActivity(Intent(this@GalleryActivity, ViewerActivity::class.java).putExtra("uri", key))
             }
         }

@@ -25,6 +25,10 @@ class ViewerActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityViewerBinding
     private var uri: Uri? = null
+    /** The roll (same order as the gallery) for swiping. */
+    private var roll: List<Pair<Uri, Boolean>> = emptyList()
+    private var index = -1
+    private var loadGen = 0
     private var binId: String? = null
     private val io = Executors.newSingleThreadExecutor()
 
@@ -52,24 +56,55 @@ class ViewerActivity : AppCompatActivity() {
         uri = u
 
         b.backButton.setOnClickListener { finish() }
-        b.editButton.setOnClickListener {
-            startActivity(Intent(this, com.mehedi.fndrcam.editor.EditorActivity::class.java).putExtra("uri", u.toString()))
-        }
-        b.cropButton.setOnClickListener {
-            startActivity(Intent(this, CropActivity::class.java).putExtra("uri", u.toString()))
-        }
-        b.shareButton.setOnClickListener { share(u) }
-        b.deleteButton.setOnClickListener { confirmDelete(u) }
+        // buttons always act on the photo currently shown
+        b.editButton.setOnClickListener { uri?.let { startActivity(Intent(this, com.mehedi.fndrcam.editor.EditorActivity::class.java).putExtra("uri", it.toString())) } }
+        b.cropButton.setOnClickListener { uri?.let { startActivity(Intent(this, CropActivity::class.java).putExtra("uri", it.toString())) } }
+        b.shareButton.setOnClickListener { uri?.let { share(it) } }
+        b.deleteButton.setOnClickListener { uri?.let { confirmDelete(it) } }
 
+        // swipe left / right through the roll
+        b.image.onSwipe = { dir -> slide(dir) }
+        io.execute {
+            val list = MediaRepo.items(this)
+            runOnUiThread { roll = list; index = list.indexOfFirst { it.first == uri } }
+        }
+        load(u, 0)
+    }
+
+    /** Shows the next (+1) or previous (-1) photo with a slide. False when there is none. */
+    private fun slide(dir: Int): Boolean {
+        val ni = index + dir
+        if (index < 0 || ni !in roll.indices) {
+            Toast.makeText(this, if (dir > 0) "Last photo" else "First photo", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        index = ni
+        val next = roll[ni].first
+        val w = b.image.width.toFloat()
+        b.image.animate().translationX(-dir * w).alpha(0f).setDuration(140).withEndAction {
+            b.image.setImageDrawable(null)
+            b.image.translationX = dir * w * 0.35f
+            load(next, dir)
+        }.start()
+        return true
+    }
+
+    private fun load(u: Uri, dir: Int) {
+        uri = u
+        val gen = ++loadGen
         io.execute {
             val bmp = decodeForScreen(u)
             val info = readInfo(u)
+            val isDng = roll.firstOrNull { it.first == u }?.second ?: (contentResolver.getType(u) == MediaRepo.DNG_MIME)
             runOnUiThread {
+                if (gen != loadGen) return@runOnUiThread
                 if (bmp != null) b.image.setImageBitmap(bmp)
                 else Toast.makeText(this, "Could not open photo", Toast.LENGTH_SHORT).show()
                 b.infoTop.text = info.first
-                b.infoTopRight.text = info.second
+                b.infoTopRight.text = if (isDng) listOf("RAW · DNG", info.second).filter { it.isNotEmpty() }.joinToString("  ") else info.second
                 b.infoBottom.text = info.third
+                if (dir != 0) b.image.animate().translationX(0f).alpha(1f).setDuration(160).start()
+                else { b.image.translationX = 0f; b.image.alpha = 1f }
             }
         }
     }

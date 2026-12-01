@@ -41,7 +41,7 @@ class ExportSheet(private val a: EditorActivity) {
             col.addView(s, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             return s
         }
-        seg("Format", "fmt", listOf("JPEG", "PNG"), 0)
+        seg("Format", "fmt", listOf("JPEG", "PNG", "DNG"), 0)
         seg("JPEG quality", "q", listOf("80", "90", "95", "100"), 2)
         seg("Size", "size", listOf("Original", "4096", "2048", "1080"), 0)
         seg("Metadata", "meta", listOf("Keep", "Keep, no location", "Strip all"), 1)
@@ -51,7 +51,7 @@ class ExportSheet(private val a: EditorActivity) {
             max = 1000; visibility = View.GONE
         }
         col.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(24)).apply { topMargin = a.dp(14) })
-        val status = Sheets.body(a, "Original stays untouched; a new copy is saved to Pictures/CKMRA.")
+        val status = Sheets.body(a, "Original stays untouched; a new copy is saved to Pictures/CKMRA. DNG = 16-bit linear raw file with your edits applied (about 6 bytes per pixel).")
         col.addView(status)
 
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, a.dp(14), 0, 0) }
@@ -98,7 +98,9 @@ class ExportSheet(private val a: EditorActivity) {
         val guides = a.guides!!
         val src = a.uri
         val look = a.looks.firstOrNull { it.id == state.lookId }
-        val png = prefs.getInt("fmt", 0) == 1
+        val fmt = prefs.getInt("fmt", 0).coerceIn(0, 2)
+        val png = fmt == 1
+        val dng = fmt == 2
         val quality = intArrayOf(80, 90, 95, 100)[prefs.getInt("q", 2).coerceIn(0, 3)]
         val maxSide = intArrayOf(0, 4096, 2048, 1080)[prefs.getInt("size", 0).coerceIn(0, 3)]
         val meta = prefs.getInt("meta", 1)
@@ -113,13 +115,16 @@ class ExportSheet(private val a: EditorActivity) {
                 val lut = look?.source?.let { s -> LutLibrary.open(a, s).use { BitmapFactory.decodeStream(it) } }
                 out = ex.render(src, state, lut, guides, maxSide, progress, a.localMap)
                 lut?.recycle()
-                val mime = if (png) "image/png" else "image/jpeg"
-                dest = PhotoProcessor.insertPending(a, base + if (png) ".png" else ".jpg", mime)
+                val mime = when { dng -> "image/x-adobe-dng"; png -> "image/png"; else -> "image/jpeg" }
+                val ext = when { dng -> ".dng"; png -> ".png"; else -> ".jpg" }
+                dest = PhotoProcessor.insertPending(a, base + ext, mime)
                     ?: throw IllegalStateException("Couldn't create the file")
-                a.contentResolver.openOutputStream(dest)?.use {
-                    out.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, quality, it)
+                val bmp = out
+                a.contentResolver.openOutputStream(dest)?.use { os ->
+                    if (dng) writeDng(bmp, os)
+                    else bmp.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, quality, os)
                 } ?: throw IllegalStateException("Couldn't write the file")
-                if (!png && meta < 2) copyMeta(src, dest, keepGps = meta == 0)
+                if (!png && !dng && meta < 2) copyMeta(src, dest, keepGps = meta == 0)
                 PhotoProcessor.publish(a, dest)
                 done(dest, null)
             } catch (e: Exporter.Cancelled) {
@@ -136,6 +141,28 @@ class ExportSheet(private val a: EditorActivity) {
                 out?.recycle()
             }
         }.start()
+    }
+
+    /**
+     * Linear DNG (16-bit, edits applied) with a thumbnail and a JPEG preview so galleries show it.
+     * Note: this keeps the developed image in a raw container for further editing elsewhere; it is
+     * not the camera's original sensor data.
+     */
+    private fun writeDng(bmp: Bitmap, os: java.io.OutputStream) {
+        val w = bmp.width; val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        fun scaled(max: Int): Bitmap {
+            val s = minOf(1f, max.toFloat() / maxOf(w, h))
+            return Bitmap.createScaledBitmap(bmp, maxOf(1, (w * s).toInt()), maxOf(1, (h * s).toInt()), true)
+        }
+        val t = scaled(256)
+        val tp = IntArray(t.width * t.height); t.getPixels(tp, 0, t.width, 0, 0, t.width, t.height)
+        val p = scaled(1024)
+        val jpeg = java.io.ByteArrayOutputStream().also { p.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        val date = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(Date())
+        DngWriter.write(os, px, w, h, tp, t.width, t.height, jpeg, p.width, p.height, DngWriter.Meta(dateTime = date))
+        if (t !== bmp) t.recycle(); if (p !== bmp) p.recycle()
     }
 
     private fun copyMeta(src: Uri, dest: Uri, keepGps: Boolean) {

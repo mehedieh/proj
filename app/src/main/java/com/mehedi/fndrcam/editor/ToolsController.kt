@@ -13,12 +13,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.mehedi.fndrcam.R
-import com.mehedi.fndrcam.editor.local.Censor
-import com.mehedi.fndrcam.editor.local.CensorStyle
 import com.mehedi.fndrcam.editor.local.FRAME_RATIOS
 import com.mehedi.fndrcam.editor.local.Frame
 import com.mehedi.fndrcam.editor.local.FrameStyle
-import com.mehedi.fndrcam.editor.local.LensBlur
 import com.mehedi.fndrcam.editor.local.LocalOps
 import com.mehedi.fndrcam.editor.local.Mask
 import com.mehedi.fndrcam.editor.local.MaskRaster
@@ -48,17 +45,18 @@ import kotlin.math.sin
  */
 class ToolsController(private val a: EditorActivity) {
 
-    enum class T(val title: String) { MASKS("Masks"), BLUR("Lens blur"), RETOUCH("Retouch"), CENSOR("Censor"), FRAMES("Frames") }
+    /** Unavailable buttons stay readable (the old 0.3 alpha was hard to see). */
+    private val DIM = 0.55f
+
+    enum class T(val title: String) { MASKS("Masks"), RETOUCH("Retouch"), GRAIN("Grain"), FRAMES("Frames") }
 
     var active: T? = null
         private set
     private var selMask = -1
     private var selSpot = -1
-    private var selCensor = -1
     private var brushSize = 8f          // % of short side (diameter)
     private var brushErase = false
     private var spotSize = 3f           // % of short side (radius)
-    private var censorStyle = CensorStyle.PIXELATE
     private var showMask = true
 
     private val L get() = a.state.local
@@ -68,14 +66,12 @@ class ToolsController(private val a: EditorActivity) {
     // ---------------------------------------------------------------- lifecycle
     fun open(t: T) {
         active = t
-        selSpot = -1; selCensor = -1
+        selSpot = -1
         if (t == T.MASKS && L.masks.none { it.id == selMask }) selMask = L.masks.lastOrNull()?.id ?: -1
         a.overlay.tool = when (t) {
             T.MASKS -> maskTool
-            T.BLUR -> blurTool
             T.RETOUCH -> retouchTool
-            T.CENSOR -> censorTool
-            T.FRAMES -> null
+            T.GRAIN, T.FRAMES -> null
         }
         updateMaskPreview()
         a.showCategory(4)
@@ -93,7 +89,6 @@ class ToolsController(private val a: EditorActivity) {
     fun onStateChanged() {
         if (L.masks.none { it.id == selMask }) selMask = L.masks.lastOrNull()?.id ?: -1
         if (selSpot >= L.spots.size) selSpot = -1
-        if (selCensor >= L.censors.size) selCensor = -1
         if (active == T.MASKS) updateMaskPreview()
         a.overlay.invalidate()
     }
@@ -113,9 +108,8 @@ class ToolsController(private val a: EditorActivity) {
         col.addView(headerRow(t))
         when (t) {
             T.MASKS -> masksPanel(col)
-            T.BLUR -> blurPanel(col)
             T.RETOUCH -> retouchPanel(col)
-            T.CENSOR -> censorPanel(col)
+            T.GRAIN -> grainPanel(col)
             T.FRAMES -> framesPanel(col)
         }
         return ScrollView(a).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; addView(col) }
@@ -178,13 +172,7 @@ class ToolsController(private val a: EditorActivity) {
         commit(L.copy(masks = L.masks + m), "Mask: ${type.label}", true)
         updateMaskPreview()
         refresh()
-        a.toast(when (type) {
-            MaskType.RADIAL -> "Drag the circle and its handles"
-            MaskType.LINEAR -> "Drag the lines: the effect fades from solid to dashed"
-            MaskType.BRUSH -> "Paint over the area"
-            MaskType.LUMA -> "Set the brightness range below"
-            MaskType.COLOR -> "Tap the photo to pick a colour"
-        })
+        // (no toast: it covered the sliders; each mask type shows its hint in the panel)
     }
 
     private fun masksPanel(col: LinearLayout) {
@@ -221,13 +209,16 @@ class ToolsController(private val a: EditorActivity) {
         ))
         when (m.type) {
             MaskType.RADIAL -> col.addView(fslider("Feather", 0f, 100f, 50f, 0, m.feather * 100f) { v, done ->
-                updateMask(selectedMask()!!.copy(feather = v / 100f), "Mask: feather", done) })
+                updateMask(selectedMask()!!.copy(feather = v / 100f), "Mask: feather", done) }).also {
+                hint(col, "Drag the circle to move it; drag the side and bottom dots to resize.") }
             MaskType.LINEAR -> hint(col, "Solid line = full effect, dashed line = none. Drag either line or the middle dot.")
             MaskType.BRUSH -> {
+                hint(col, "Paint over the area on the photo. Use two fingers to zoom in.")
                 addFull(col, segmented(listOf("Paint", "Erase"), if (brushErase) 1 else 0) { brushErase = it == 1 })
                 col.addView(fslider("Brush size", 1f, 40f, 8f, 0, brushSize, "%") { v, _ -> brushSize = v })
             }
             MaskType.LUMA -> {
+                hint(col, "Selects pixels by brightness (0 = black, 100 = white).")
                 col.addView(fslider("From", 0f, 100f, 60f, 0, m.lo * 100f) { v, done -> updateMask(selectedMask()!!.copy(lo = v / 100f), "Mask: range", done) })
                 col.addView(fslider("To", 0f, 100f, 100f, 0, m.hi * 100f) { v, done -> updateMask(selectedMask()!!.copy(hi = v / 100f), "Mask: range", done) })
                 col.addView(fslider("Softness", 0f, 50f, 15f, 0, m.soft * 100f) { v, done -> updateMask(selectedMask()!!.copy(soft = v / 100f), "Mask: range", done) })
@@ -403,98 +394,6 @@ class ToolsController(private val a: EditorActivity) {
         }
     }
 
-    // ================================================================ LENS BLUR
-    private var liveBlur: LensBlur? = null
-
-    private fun blurPanel(col: LinearLayout) {
-        val b = L.blur
-        addFull(col, segmented(listOf("Off", "Radial", "Linear"), b.mode) { i ->
-            commit(L.copy(blur = L.blur.copy(mode = i)), "Lens blur", true); refresh()
-        })
-        if (b.mode == 0) { hint(col, "Blurs everything outside a focus area, like a wide-open lens. Choose Radial or Linear."); return }
-        col.addView(fslider("Amount", 0f, 100f, 50f, 0, b.amount * 100f) { v, done ->
-            if (done) commit(L.copy(blur = L.blur.copy(amount = v / 100f)), "Lens blur", true) })
-        col.addView(fslider("Fall-off", 0f, 100f, 50f, 0, b.falloff * 100f) { v, done ->
-            if (done) commit(L.copy(blur = L.blur.copy(falloff = v / 100f)), "Lens blur", true) })
-        hint(col, if (b.mode == 1) "Drag the circle to place the sharp area; drag the handle to resize."
-                  else "Drag the band to move it, the side handle to widen it and the end handle to rotate it.")
-    }
-
-    private val blurTool = object : ToolOverlayView.Tool {
-        var mode = 0; var ox = 0f; var oy = 0f
-
-        private fun geo(b: LensBlur, img: RectF): FloatArray {
-            val cx = img.left + b.cx * img.width(); val cy = img.top + b.cy * img.height()
-            val short = min(img.width(), img.height())
-            val r = b.r * short
-            val fall = short * (0.04f + b.falloff * 0.5f)
-            return floatArrayOf(cx, cy, r, fall, short)
-        }
-
-        override fun draw(c: Canvas, img: RectF) {
-            val b = liveBlur ?: L.blur
-            if (b.mode == 0) return
-            val (cx, cy, r, fall) = geo(b, img)
-            c.save(); c.clipRect(img)
-            if (b.mode == 1) {
-                c.drawCircle(cx, cy, r, white); c.drawCircle(cx, cy, r + fall, dashed)
-                c.restore(); handle(c, cx, cy, true); handle(c, cx + r, cy)
-            } else {
-                val ang = Math.toRadians(b.angle.toDouble())
-                val ux = cos(ang).toFloat(); val uy = sin(ang).toFloat()   // along the band
-                val nxv = -uy; val nyv = ux                                  // across
-                val ext = hypot(img.width(), img.height())
-                for ((off, p) in listOf(r to white, -r to white, r + fall to dashed, -r - fall to dashed)) {
-                    c.drawLine(cx + nxv * off - ux * ext, cy + nyv * off - uy * ext, cx + nxv * off + ux * ext, cy + nyv * off + uy * ext, p)
-                }
-                c.restore()
-                handle(c, cx, cy, true); handle(c, cx + nxv * r, cy + nyv * r)
-                val rl = min(img.width(), img.height()) * 0.35f
-                handle(c, cx + ux * rl, cy + uy * rl)
-            }
-        }
-
-        override fun down(x: Float, y: Float, img: RectF): Boolean {
-            val b = L.blur
-            if (b.mode == 0) return false
-            val (cx, cy, r) = geo(b, img)
-            val ang = Math.toRadians(b.angle.toDouble())
-            val ux = cos(ang).toFloat(); val uy = sin(ang).toFloat()
-            val rl = min(img.width(), img.height()) * 0.35f
-            mode = when {
-                b.mode == 1 && hypot(x - (cx + r), y - cy) < hit -> 2
-                b.mode == 2 && hypot(x - (cx - uy * r), y - (cy + ux * r)) < hit -> 2
-                b.mode == 2 && hypot(x - (cx + ux * rl), y - (cy + uy * rl)) < hit -> 3
-                b.mode == 1 && hypot(x - cx, y - cy) < max(r, hit) -> 1
-                b.mode == 2 && abs((x - cx) * -uy + (y - cy) * ux) < max(r, hit) -> 1
-                else -> 0
-            }
-            ox = x - cx; oy = y - cy
-            liveBlur = b
-            return mode != 0
-        }
-
-        override fun move(x: Float, y: Float, img: RectF) {
-            val b = liveBlur ?: return
-            val (cx, cy, _, _, short) = geo(b, img)
-            liveBlur = when (mode) {
-                1 -> b.copy(cx = nx(x - ox, img), cy = ny(y - oy, img))
-                2 -> b.copy(r = max(0.02f, if (b.mode == 1) hypot(x - cx, y - cy) / short else {
-                    val ang = Math.toRadians(b.angle.toDouble()); abs((x - cx) * -sin(ang).toFloat() + (y - cy) * cos(ang).toFloat()) / short }))
-                3 -> b.copy(angle = Math.toDegrees(atan2((y - cy).toDouble(), (x - cx).toDouble())).toFloat())
-                else -> b
-            }
-            a.overlay.invalidate()
-        }
-
-        override fun up(x: Float, y: Float, img: RectF) {
-            liveBlur?.let { commit(L.copy(blur = it), "Lens blur", true) }
-            liveBlur = null; mode = 0
-        }
-
-        override fun cancel() { liveBlur = null; mode = 0 }
-    }
-
     // ================================================================ RETOUCH
     private fun retouchPanel(col: LinearLayout) {
         hint(col, "Tap a spot or brush over it to heal it with nearby texture. Tap a healed spot to select it, then drag its dashed source circle to pick a different source.")
@@ -503,13 +402,13 @@ class ToolsController(private val a: EditorActivity) {
         col.addView(hscroll(
             Sheets.pill(a, R.drawable.ic_e_undo, "Undo last") {
                 if (n > 0) { commit(L.copy(spots = L.spots.dropLast(1)), "Retouch: undo", true); selSpot = -1; refresh() }
-            }.apply { alpha = if (n > 0) 1f else MatteTokens.DISABLED_ALPHA },
+            }.apply { alpha = if (n > 0) 1f else DIM },
             Sheets.pill(a, 0, "Delete selected") {
                 if (selSpot in L.spots.indices) { commit(L.copy(spots = L.spots.filterIndexed { i, _ -> i != selSpot }), "Retouch: delete", true); selSpot = -1; refresh() }
-            }.apply { alpha = if (selSpot >= 0) 1f else MatteTokens.DISABLED_ALPHA },
+            }.apply { alpha = if (selSpot >= 0) 1f else DIM },
             Sheets.pill(a, 0, "Clear all") {
                 if (n > 0) { commit(L.copy(spots = emptyList()), "Retouch: clear", true); selSpot = -1; refresh() }
-            }.apply { alpha = if (n > 0) 1f else MatteTokens.DISABLED_ALPHA }
+            }.apply { alpha = if (n > 0) 1f else DIM }
         ))
         hint(col, if (n == 0) "No spots yet." else "$n spot${if (n == 1) "" else "s"} healed.")
     }
@@ -592,88 +491,32 @@ class ToolsController(private val a: EditorActivity) {
         override fun cancel() { mode = 0; pts.clear(); moveSrc = null }
     }
 
-    // ================================================================ CENSOR
-    private fun censorPanel(col: LinearLayout) {
-        hint(col, "Drag on the photo to cover an area. Tap a box to select it, drag to move it, drag its corner to resize.")
-        addFull(col, segmented(CensorStyle.values().map { it.label }, censorStyle.ordinal) { i ->
-            censorStyle = CensorStyle.values()[i]
-            if (selCensor in L.censors.indices) commit(L.copy(censors = L.censors.mapIndexed { k, c -> if (k == selCensor) c.copy(style = censorStyle) else c }), "Censor: style", true)
-        })
-        val cur = L.censors.getOrNull(selCensor)
-        col.addView(fslider("Strength", 0f, 100f, 50f, 0, (cur?.strength ?: 0.5f) * 100f) { v, done ->
-            if (done && selCensor in L.censors.indices)
-                commit(L.copy(censors = L.censors.mapIndexed { k, c -> if (k == selCensor) c.copy(strength = v / 100f) else c }), "Censor: strength", true)
-        })
-        val n = L.censors.size
-        col.addView(hscroll(
-            Sheets.pill(a, 0, "Delete selected") {
-                if (selCensor in L.censors.indices) { commit(L.copy(censors = L.censors.filterIndexed { i, _ -> i != selCensor }), "Censor: delete", true); selCensor = -1; refresh() }
-            }.apply { alpha = if (cur != null) 1f else MatteTokens.DISABLED_ALPHA },
-            Sheets.pill(a, 0, "Clear all") {
-                if (n > 0) { commit(L.copy(censors = emptyList()), "Censor: clear", true); selCensor = -1; refresh() }
-            }.apply { alpha = if (n > 0) 1f else MatteTokens.DISABLED_ALPHA }
-        ))
-    }
+    // ================================================================ GRAIN
+    /** Film grain looks: amount / size / roughness (same values as Effects → Grain). */
+    private val grainPresets = listOf(
+        Triple("Off", 0f, Pair(25f, 50f)),
+        Triple("Fine 100", 12f, Pair(15f, 35f)),
+        Triple("Classic 400", 25f, Pair(30f, 50f)),
+        Triple("Push 1600", 45f, Pair(45f, 70f)),
+        Triple("Super 8", 60f, Pair(70f, 80f))
+    )
 
-    private val censorTool = object : ToolOverlayView.Tool {
-        var mode = 0  // 1 create, 2 move, 3 resize
-        var live: Censor? = null
-        var sx = 0f; var sy = 0f
-        var orig: Censor? = null
-
-        private fun rect(c: Censor, img: RectF) = RectF(img.left + c.x * img.width(), img.top + c.y * img.height(),
-            img.left + (c.x + c.w) * img.width(), img.top + (c.y + c.h) * img.height())
-
-        override fun draw(c: Canvas, img: RectF) {
-            val faint = ToolOverlayView.stroke(a, Color.argb(170, 255, 255, 255), 1.2f)
-            for ((i, cs) in L.censors.withIndex()) {
-                val r = rect(if (i == selCensor && live != null && mode != 1) live!! else cs, img)
-                c.drawRect(r, if (i == selCensor) white else faint)
-                if (i == selCensor) handle(c, r.right, r.bottom, true)
-            }
-            if (mode == 1) live?.let { c.drawRect(rect(it, img), dashed) }
-        }
-
-        override fun down(x: Float, y: Float, img: RectF): Boolean {
-            sx = x; sy = y
-            L.censors.getOrNull(selCensor)?.let { cs ->
-                val r = rect(cs, img)
-                if (hypot(x - r.right, y - r.bottom) < hit) { mode = 3; orig = cs; live = cs; return true }
-            }
-            val idx = L.censors.indexOfLast { rect(it, img).contains(x, y) }
-            if (idx >= 0) { selCensor = idx; mode = 2; orig = L.censors[idx]; live = orig; a.overlay.invalidate(); return true }
-            mode = 1; live = Censor(nx(x, img), ny(y, img), 0f, 0f, censorStyle, 0.5f)
-            return true
-        }
-
-        override fun move(x: Float, y: Float, img: RectF) {
-            val o = orig
-            live = when (mode) {
-                1 -> {
-                    val x0 = nx(min(sx, x), img); val y0 = ny(min(sy, y), img)
-                    Censor(x0, y0, nx(max(sx, x), img) - x0, ny(max(sy, y), img) - y0, censorStyle, 0.5f)
+    private fun grainPanel(col: LinearLayout) {
+        val st = a.state
+        col.addView(a.header("Film grain"))
+        col.addView(hscroll(*grainPresets.map { (name, amt, sr) ->
+            MatteChip(a).apply {
+                text = name
+                isSelected = st[P.GRAIN] == amt && (amt == 0f || (st[P.GRAIN_SIZE] == sr.first && st[P.GRAIN_ROUGH] == sr.second))
+                setOnClickListener {
+                    a.replaceState(a.state.with(P.GRAIN, amt).with(P.GRAIN_SIZE, sr.first).with(P.GRAIN_ROUGH, sr.second), "Grain: $name")
                 }
-                2 -> o?.let { it.copy(x = (it.x + (x - sx) / img.width()).coerceIn(0f, 1f - it.w), y = (it.y + (y - sy) / img.height()).coerceIn(0f, 1f - it.h)) }
-                3 -> o?.let { it.copy(w = max(0.01f, nx(x, img) - it.x), h = max(0.01f, ny(y, img) - it.y)) }
-                else -> live
             }
-            a.overlay.invalidate()
-        }
-
-        override fun up(x: Float, y: Float, img: RectF) {
-            val c = live
-            when (mode) {
-                1 -> if (c != null && c.w * img.width() > 12 * d && c.h * img.height() > 12 * d) {
-                    selCensor = L.censors.size
-                    commit(L.copy(censors = L.censors + c), "Censor", true); refresh()
-                }
-                2, 3 -> if (c != null && c != orig) commit(L.copy(censors = L.censors.mapIndexed { i, o -> if (i == selCensor) c else o }), "Censor: move", true)
-                    else refresh()
-            }
-            live = null; orig = null; mode = 0
-        }
-
-        override fun cancel() { live = null; orig = null; mode = 0 }
+        }.toTypedArray()))
+        col.addView(a.slider(P.GRAIN, "", "Amount"))
+        col.addView(a.slider(P.GRAIN_SIZE, "", "Size"))
+        col.addView(a.slider(P.GRAIN_ROUGH, "", "Roughness"))
+        hint(col, "Grain is drawn at the photo's own resolution, so it looks the same in the export. Hold the photo to compare with the original.")
     }
 
     // ================================================================ FRAMES

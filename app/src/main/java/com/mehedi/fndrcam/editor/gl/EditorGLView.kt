@@ -40,6 +40,8 @@ class EditorGLView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
     @Volatile private var frame = com.mehedi.fndrcam.editor.local.Frame()
     /** Called on the UI thread when the on-screen photo rectangle changes (zoom, pan, insets, frame). */
     var onViewChanged: (() -> Unit)? = null
+    /** Called once, on the UI thread, after the photo has been drawn for the first time. */
+    var onFirstImage: (() -> Unit)? = null
 
     init {
         setEGLContextClientVersion(2)
@@ -174,6 +176,7 @@ class EditorGLView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
         @Volatile var curLut: Bitmap? = null
         @Volatile var curLocal: Triple<IntArray, Int, Int>? = null
         @Volatile var localDirty = false
+        @Volatile var shownOnce = false
         @Volatile var bypass = false
         @Volatile var clip = false
         @Volatile var histDirty = true
@@ -220,6 +223,7 @@ class EditorGLView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
             if (lutChanged) { lutChanged = false; val l = pendingLut; prog.setLut(l); curLut = l; pendingLut = null }
             if (localDirty) { localDirty = false; val m = curLocal; prog.setLocalMap(m?.first, m?.second ?: 0, m?.third ?: 0) }
             if (!hasImage || fullW == 0) return
+            if (!shownOnce) { shownOnce = true; post { onFirstImage?.invoke() } }
 
             val s = state
             if (histDirty) { histDirty = false; histogram(s) }
