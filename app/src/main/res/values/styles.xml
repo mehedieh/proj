@@ -155,4 +155,29 @@
         <item name="android:focusable">true</item>
         <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
     </style>
+    <!-- pill action button (viewer, bin) -->
+    <style name="PillAction">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">46dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginHorizontal">4dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">10dp</item>
+        <item name="android:background">@drawable/pill_btn</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:drawableTint">#FFFFFFFF</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+    <style name="PillSmall" parent="PillAction">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">38dp</item>
+        <item name="android:layout_weight">0</item>
+        <item name="android:paddingHorizontal">14dp</item>
+    </style>
 </resources>

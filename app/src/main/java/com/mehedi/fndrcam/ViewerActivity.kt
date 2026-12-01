@@ -25,6 +25,7 @@ class ViewerActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityViewerBinding
     private var uri: Uri? = null
+    private var binId: String? = null
     private val io = Executors.newSingleThreadExecutor()
 
     private val deleteConsent = registerForActivityResult(
@@ -33,7 +34,11 @@ class ViewerActivity : AppCompatActivity() {
         if (r.resultCode == RESULT_OK) {
             // Android 10 needs the delete repeated after consent; 11+ already deleted it
             if (Build.VERSION.SDK_INT == 29) uri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }
-            finish()
+            movedToBin()
+        } else {
+            // the user said no: the photo stays, so drop the bin copy
+            binId?.let { id -> io.execute { RecycleBin.discard(this, id) } }
+            binId = null
         }
     }
 
@@ -145,17 +150,46 @@ class ViewerActivity : AppCompatActivity() {
 
     private fun confirmDelete(u: Uri) {
         AlertDialog.Builder(this)
-            .setTitle("DELETE PHOTO?")
-            .setMessage("This removes it from your phone.")
-            .setPositiveButton("DELETE") { _, _ -> delete(u) }
-            .setNegativeButton("CANCEL", null)
+            .setTitle("Move to bin?")
+            .setMessage("You can restore it from the bin for 6 hours. After that it's deleted for good.")
+            .setPositiveButton("Move to bin") { _, _ -> delete(u) }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
+    /** Copies the photo into the app's bin first, then removes it from the gallery. */
     private fun delete(u: Uri) {
+        b.deleteButton.isEnabled = false
+        io.execute {
+            val id = RecycleBin.stash(this, u)
+            runOnUiThread {
+                b.deleteButton.isEnabled = true
+                if (id == null) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Couldn't copy to the bin")
+                        .setMessage("Delete it permanently instead?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ -> removeFromGallery(u) }
+                        .show()
+                } else {
+                    binId = id
+                    removeFromGallery(u)
+                }
+            }
+        }
+    }
+
+    private fun movedToBin() {
+        val inBin = binId != null
+        binId = null
+        Toast.makeText(this, if (inBin) "Moved to bin · deleted for good in 6 h" else "Deleted", Toast.LENGTH_SHORT).show()
+        finish()
+    }
+
+    private fun removeFromGallery(u: Uri) {
         try {
             contentResolver.delete(u, null, null)
-            finish()
+            movedToBin()
         } catch (e: SecurityException) {
             // a photo this install didn't create needs the user's OK
             try {
@@ -166,10 +200,16 @@ class ViewerActivity : AppCompatActivity() {
                     else -> null
                 }
                 if (sender != null) deleteConsent.launch(IntentSenderRequest.Builder(sender).build())
-                else Toast.makeText(this, "Can't delete this photo", Toast.LENGTH_SHORT).show()
+                else failDelete()
             } catch (_: Exception) {
-                Toast.makeText(this, "Can't delete this photo", Toast.LENGTH_SHORT).show()
+                failDelete()
             }
         }
+    }
+
+    private fun failDelete() {
+        binId?.let { id -> io.execute { RecycleBin.discard(this, id) } }
+        binId = null
+        Toast.makeText(this, "Can't delete this photo", Toast.LENGTH_SHORT).show()
     }
 }

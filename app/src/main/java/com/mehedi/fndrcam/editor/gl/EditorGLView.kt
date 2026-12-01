@@ -31,6 +31,11 @@ class EditorGLView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
         private set
     @Volatile private var panX = 0f   // image offset in displayed-image widths (+ = right)
     @Volatile private var panY = 0f
+    // screen area covered by bars / panels; the photo fits into what is left
+    @Volatile private var insL = 0
+    @Volatile private var insT = 0
+    @Volatile private var insR = 0
+    @Volatile private var insB = 0
 
     init {
         setEGLContextClientVersion(2)
@@ -50,14 +55,24 @@ class EditorGLView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
     fun setClipOverlay(on: Boolean) { r.clip = on; requestRender() }
     fun setGrainSeed(x: Float, y: Float) { r.seedX = x; r.seedY = y }
 
+    /** Pixels covered by the top bar, the tool panel, etc. The photo is fitted into the rest. */
+    fun setInsets(left: Int, top: Int, right: Int, bottom: Int) {
+        if (left == insL && top == insT && right == insR && bottom == insB) return
+        insL = max(0, left); insT = max(0, top); insR = max(0, right); insB = max(0, bottom)
+        clampPan(); requestRender()
+    }
+
+    private fun areaW() = max(1, width - insL - insR)
+    private fun areaH() = max(1, height - insT - insB)
+
     /** Zoom relative to "fit". [fx], [fy] = focus point in view pixels. */
     fun zoomBy(f: Float, fx: Float, fy: Float) {
         val nz = (zoom * f).coerceIn(1f, maxZoom())
         val (iw, ih) = fitted()
         if (iw > 0 && ih > 0) {
             // keep the image point under the fingers where it is
-            val cx = fx - width / 2f
-            val cy = fy - height / 2f
+            val cx = fx - (insL + areaW() / 2f)
+            val cy = fy - (insT + areaH() / 2f)
             val ux = cx / (iw * zoom) - panX
             val uy = cy / (ih * zoom) - panY
             panX = cx / (iw * nz) - ux
@@ -90,7 +105,7 @@ class EditorGLView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
     private fun fitted(): Pair<Float, Float> {
         val fw = r.fullW.toFloat(); val fh = r.fullH.toFloat()
         if (fw <= 0 || fh <= 0 || width == 0 || height == 0) return 0f to 0f
-        val s = min(width / fw, height / fh)
+        val s = min(areaW() / fw, areaH() / fh)
         return fw * s to fh * s
     }
 
@@ -150,11 +165,14 @@ class EditorGLView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
             if (histDirty) { histDirty = false; histogram(s) }
 
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-            GLES20.glViewport(0, 0, vw, vh)
+            // draw into the visible area only (GL y runs bottom-up)
+            val aw = max(1, vw - insL - insR)
+            val ah = max(1, vh - insT - insB)
+            GLES20.glViewport(insL, insB, aw, ah)
             // fit the image, then apply zoom and pan
-            val sc = min(vw.toFloat() / fullW, vh.toFloat() / fullH)
-            val sx = fullW * sc / vw * zoom
-            val sy = fullH * sc / vh * zoom
+            val sc = min(aw.toFloat() / fullW, ah.toFloat() / fullH)
+            val sx = fullW * sc / aw * zoom
+            val sy = fullH * sc / ah * zoom
             val view = floatArrayOf(sx, sy, panX * 2f * sx, -panY * 2f * sy)
             prog.draw(s, fullW, fullH, full, full, view, bypass, clip, seedX, seedY)
         }

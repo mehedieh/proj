@@ -424,6 +424,8 @@ class MatteSheet @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     var snap = Snap.HALF
         private set
     var onHeightChanged: ((Int) -> Unit)? = null
+    /** Height of the screen area the sheet lives in. Defaults to the window's root view. */
+    var hostHeight: (() -> Int)? = null
     val content = FrameLayout(ctx)
     private val handle = View(ctx)
     private val bg = MatteDrawable(ctx, MatteDrawable.SHEET)
@@ -431,6 +433,7 @@ class MatteSheet @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private var startH = 0
     private var dragging = false
     private var anim: ValueAnimator? = null
+    private var velocity: android.view.VelocityTracker? = null
 
     init {
         orientation = VERTICAL
@@ -439,36 +442,43 @@ class MatteSheet @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         elevation = MatteTokens.dp(ctx, MatteTokens.ELEVATION)
         val grip = FrameLayout(ctx)
         handle.background = MatteDrawable(ctx, MatteDrawable.PILL).apply { selectedFill = true }
-        handle.alpha = 0.45f
-        grip.addView(handle, FrameLayout.LayoutParams(MatteTokens.dp(ctx, 36f).toInt(), MatteTokens.dp(ctx, 4f).toInt(), Gravity.CENTER))
-        grip.contentDescription = "Sheet handle. Double tap to expand or collapse."
+        handle.alpha = 0.55f
+        grip.addView(handle, FrameLayout.LayoutParams(MatteTokens.dp(ctx, 40f).toInt(), MatteTokens.dp(ctx, 5f).toInt(), Gravity.CENTER))
+        grip.contentDescription = "Panel handle. Drag to resize, tap to expand or shrink."
         grip.isClickable = true
         grip.setOnClickListener { snapTo(if (snap == Snap.FULL) Snap.HALF else Snap.FULL, true) }
         grip.setOnTouchListener { v, e -> dragHandle(v, e) }
-        addView(grip, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, MatteTokens.dp(ctx, 24f).toInt()))
+        addView(grip, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, MatteTokens.dp(ctx, 32f).toInt()))
         addView(content, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
-    private fun parentH(): Int = (parent as? View)?.height ?: resources.displayMetrics.heightPixels
+    /** Never the parent's height: the parent wraps the sheet, so that would shrink it to nothing. */
+    private fun hostH(): Int {
+        val h = hostHeight?.invoke() ?: rootView?.height ?: 0
+        return if (h > 0) h else resources.displayMetrics.heightPixels
+    }
 
-    fun heightFor(s: Snap): Int {
-        val ph = parentH()
-        return when (s) {
-            Snap.COLLAPSED -> MatteTokens.dp(context, 96f).toInt()
-            Snap.HALF -> (ph * 0.40f).toInt()
-            Snap.FULL -> (ph * 0.78f).toInt()
-        }
+    private fun minH() = MatteTokens.dp(context, 32f).toInt()          // just the grip
+    private fun maxH() = (hostH() * 0.72f).toInt()
+
+    fun heightFor(s: Snap): Int = when (s) {
+        Snap.COLLAPSED -> minH()
+        Snap.HALF -> max(MatteTokens.dp(context, 220f).toInt(), (hostH() * 0.36f).toInt()).coerceAtMost(maxH())
+        Snap.FULL -> maxH()
     }
 
     fun snapTo(s: Snap, animate: Boolean) {
         snap = s
-        val target = heightFor(s)
+        animateH(heightFor(s), animate)
+    }
+
+    private fun animateH(target: Int, animate: Boolean) {
         anim?.cancel()
         val from = if (height > 0) height else target
         if (!animate || MatteTokens.animScale(context) == 0f || from == target) { setH(target); return }
         anim = ValueAnimator.ofInt(from, target).apply {
-            duration = MatteTokens.dur(context, MatteTokens.SLOW + 60)
-            interpolator = OvershootInterpolator(0.7f) // spring-like settle
+            duration = MatteTokens.dur(context, MatteTokens.SLOW + 40)
+            interpolator = OvershootInterpolator(0.6f)
             addUpdateListener { setH(it.animatedValue as Int) }
             start()
         }
@@ -482,27 +492,50 @@ class MatteSheet @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         onHeightChanged?.invoke(h)
     }
 
+    /**
+     * Drag the grip to any height (the panel stays where you leave it). A quick flick goes to the
+     * next size; dropping it near the bottom collapses it to the grip.
+     */
     private fun dragHandle(v: View, e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downY = e.rawY; startH = height; dragging = false; anim?.cancel() }
+            MotionEvent.ACTION_DOWN -> {
+                downY = e.rawY; startH = height; dragging = false; anim?.cancel()
+                velocity?.recycle(); velocity = android.view.VelocityTracker.obtain()
+                velocity?.addMovement(e)
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
             MotionEvent.ACTION_MOVE -> {
+                velocity?.addMovement(e)
                 val dy = downY - e.rawY
-                if (abs(dy) > MatteTokens.dp(context, 6f)) dragging = true
-                if (dragging) {
-                    val h = (startH + dy).toInt().coerceIn(heightFor(Snap.COLLAPSED), heightFor(Snap.FULL))
-                    setH(h)
-                }
+                if (abs(dy) > MatteTokens.dp(context, 4f)) dragging = true
+                if (dragging) setH((startH + dy).toInt().coerceIn(minH(), maxH()))
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!dragging) { v.performClick(); return true }
-                val h = height
-                val best = Snap.values().minByOrNull { abs(heightFor(it) - h) } ?: Snap.HALF
+                velocity?.addMovement(e)
+                velocity?.computeCurrentVelocity(1000)
+                val vy = velocity?.yVelocity ?: 0f
+                velocity?.recycle(); velocity = null
+                if (!dragging) { if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick(); return true }
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                snapTo(best, true)
+                val h = height
+                val flick = MatteTokens.dp(context, 900f)
+                when {
+                    vy < -flick -> snapTo(if (h < heightFor(Snap.HALF)) Snap.HALF else Snap.FULL, true)
+                    vy > flick -> snapTo(if (h > heightFor(Snap.HALF)) Snap.HALF else Snap.COLLAPSED, true)
+                    h < minH() + MatteTokens.dp(context, 56f) -> snapTo(Snap.COLLAPSED, true)
+                    else -> {
+                        // free size: keep it, remember the nearest named size for the tap toggle
+                        snap = Snap.values().minByOrNull { abs(heightFor(it) - h) } ?: Snap.HALF
+                        onHeightChanged?.invoke(h)
+                    }
+                }
             }
         }
         return true
     }
+
+    /** Re-applies the current size after rotation or a window resize. */
+    fun refit() { if (snap == Snap.FULL || snap == Snap.COLLAPSED) snapTo(snap, false) else if (height > maxH()) setH(maxH()) }
 }
 
 /** Shimmer placeholder used while the photo decodes. */

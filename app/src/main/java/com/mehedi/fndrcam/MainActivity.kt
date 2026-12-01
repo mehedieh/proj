@@ -327,6 +327,7 @@ class MainActivity : AppCompatActivity() {
         orientationListener?.let { if (it.canDetectOrientation()) it.enable() }
         loadLatestThumb()
         updateShotsLeft()
+        io.execute { RecycleBin.purgeExpired(this); RecycleBin.schedule(this) }
         ui.removeCallbacks(refreshThumbs)
         ui.postDelayed(refreshThumbs, 800)
     }

@@ -105,7 +105,12 @@ class EditorActivity : AppCompatActivity() {
         b.historyBtn.setOnClickListener { showHistory() }
         b.infoBtn.setOnClickListener { showInfo() }
         b.shareBtn.setOnClickListener { ExportSheet(this).show() }
-        b.sheet.snapTo(MatteSheet.Snap.HALF, false)
+        b.sheet.hostHeight = { b.root.height }
+        b.sheet.onHeightChanged = { updatePhotoInsets() }
+        b.bottomArea.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updatePhotoInsets() }
+        b.topBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updatePhotoInsets() }
+        // size the panel once the window has its real height (before that, every height is 0)
+        b.root.post { if (!wide) b.sheet.snapTo(MatteSheet.Snap.HALF, false) }
         b.glView.onHistogram = { h, top, bottom -> runOnUiThread { onHistogram(h, top, bottom) } }
         b.glView.onGlError = { msg -> runOnUiThread { showError(msg) } }
         setupGestures()
@@ -140,18 +145,34 @@ class EditorActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             b.topBar.setPadding(bars.left + dp(8), bars.top + dp(6), bars.right + dp(8), dp(6))
-            b.bottomArea.setPadding(bars.left, 0, bars.right, 0)
-            b.sheet.content.setPadding(0, 0, 0, bars.bottom)
+            // the whole panel (category row + sheet) sits above the navigation bar
+            b.bottomArea.setPadding(bars.left, 0, bars.right, bars.bottom)
             (b.histView.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top + dp(64)
             (b.originalChip.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top + dp(66)
             insets
         }
     }
 
+    private var wide = false
+
+    /** The photo fits into the space between the top bar and the panel, never under them. */
+    private fun updatePhotoInsets() {
+        val rootH = b.root.height
+        if (rootH == 0) return
+        val top = b.topBar.bottom
+        if (wide) {
+            b.glView.setInsets(0, top, b.bottomArea.width, 0)
+        } else {
+            // bottomArea.top moves while the sheet is resized; use its live height instead
+            val bottom = b.bottomArea.height
+            b.glView.setInsets(0, top, 0, bottom)
+        }
+    }
+
     /** Tablets, foldables and landscape: the tool panel docks to the side. */
     private fun adaptLayout() {
         val c = resources.configuration
-        val wide = c.screenWidthDp >= 720 || (c.orientation == Configuration.ORIENTATION_LANDSCAPE && c.screenWidthDp >= 560)
+        wide = c.screenWidthDp >= 720 || (c.orientation == Configuration.ORIENTATION_LANDSCAPE && c.screenWidthDp >= 560)
         if (!wide) return
         val lp = b.bottomArea.layoutParams as FrameLayout.LayoutParams
         lp.width = dp(400)
