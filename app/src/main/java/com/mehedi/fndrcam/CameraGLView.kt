@@ -76,6 +76,9 @@ class CameraGLView @JvmOverloads constructor(
         val flashAvailable: Boolean,
         val rawAvailable: Boolean,
         val rawOn: Boolean,
+        /** Android 14+ and this lens lists JPEG_R at the current still size. */
+        val ultraHdrAvailable: Boolean = false,
+        val ultraHdrOn: Boolean = false,
         val wbManual: Boolean,
         val focusManual: Boolean,
         val minFocusDiopters: Float,
@@ -94,7 +97,9 @@ class CameraGLView @JvmOverloads constructor(
         val lutSource: String?,
         val fx: FxParams,
         val aspectLong: Int,
-        val aspectShort: Int
+        val aspectShort: Int,
+        /** Also save the camera's untouched JPEG (Pictures/CKMRA/Originals) when the look changes pixels. */
+        val keepOriginal: Boolean = true
     )
 
     enum class Flash { OFF, AUTO, ON, TORCH }
@@ -118,6 +123,8 @@ class CameraGLView @JvmOverloads constructor(
         set(value) { field = value; renderer.onThumb = value }
 
     init {
+        // softNrChip / effectiveNoiseMode are defined below; resolved lazily on first use
+        post { renderer.nrMode = effectiveNoiseMode() }
         setEGLContextClientVersion(2)
         // Context is dropped on pause, so onSurfaceCreated always reopens the camera on resume.
         preserveEGLContextOnPause = false
@@ -132,6 +139,31 @@ class CameraGLView @JvmOverloads constructor(
     /** Portrait viewfinder shape: short side x long side (e.g. 3 x 4). */
     fun setAspect(shortSide: Int, longSide: Int) = queueEvent { renderer.setAspect(shortSide, longSide) }
     fun setEvSteps(steps: Int) = queueEvent { renderer.setEv(steps) }
+
+    /**
+     * Noise reduction for photos: 0 auto, 1 high, 2 low, 3 off.
+     * "High" is the chip's strongest single-frame NR: fine on Qualcomm / Tensor, but on MediaTek and
+     * Exynos it smears fine texture into a "watercolour" look, so Auto uses Low there.
+     */
+    var noiseMode = 0
+        set(v) { field = v; renderer.nrMode = effectiveNoiseMode() }
+
+    /** Phones whose high-quality noise reduction is known to smear detail. */
+    val softNrChip: Boolean by lazy {
+        val soc = if (Build.VERSION.SDK_INT >= 31) (Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL) else ""
+        val hw = (Build.HARDWARE + " " + Build.BOARD + " " + soc).lowercase(java.util.Locale.US)
+        hw.contains("mediatek") || hw.contains("mt6") || hw.contains("mt8") || hw.contains("exynos") ||
+            hw.contains("s5e") || hw.contains("universal") || hw.contains("unisoc") || hw.contains("ums")
+    }
+
+    /** The mode actually used (Auto resolved). */
+    /**
+     * AUTO = LOW (minimal noise reduction, light edge mode) on every phone: the camera's
+     * HIGH_QUALITY mode smooths texture and sharpens edges, which counts as processing the user
+     * didn't ask for. HIGH stays available as an explicit choice. [softNrChip] phones are the ones
+     * where HIGH is worst (painted "watercolour" look), and the toast warns about it there.
+     */
+    fun effectiveNoiseMode(): Int = if (noiseMode != 0) noiseMode else 2
     /** null = auto. */
     fun setIsoManual(iso: Int?) = queueEvent { renderer.setIsoManual(iso) }
     /** null = auto. */
@@ -144,6 +176,9 @@ class CameraGLView @JvmOverloads constructor(
     fun setFront(front: Boolean) = queueEvent { renderer.setFront(front) }
     fun setResolution(index: Int) = queueEvent { renderer.selectResolution(index) }
     fun setRaw(on: Boolean) = queueEvent { renderer.setRaw(on) }
+    fun setUltraHdr(on: Boolean) = queueEvent { renderer.setUltraHdr(on) }
+    /** Startup preference: applied when the camera opens, without reopening it. */
+    fun preferUltraHdr(on: Boolean) { renderer.ultraHdrWanted = on }
     fun setFlash(mode: Flash) = queueEvent { renderer.setFlash(mode) }
     fun setPeaking(on: Boolean) = queueEvent { renderer.peaking = on }
     fun setZebra(on: Boolean) = queueEvent { renderer.zebra = on }
@@ -160,6 +195,8 @@ class CameraGLView @JvmOverloads constructor(
     fun onResumeView() { onResume() }
 
     private class Engine(val context: Context) : Renderer, SurfaceTexture.OnFrameAvailableListener {
+        /** Resolved noise-reduction mode for stills: 1 high, 2 low, 3 off (set by CameraGLView.noiseMode). */
+        @Volatile var nrMode = 1
 
         var onCaps: ((Caps) -> Unit)? = null
         var onResolutions: ((List<Res>, Int) -> Unit)? = null
@@ -284,6 +321,10 @@ class CameraGLView @JvmOverloads constructor(
         private var flashAvailable = false
         private var aeModes = IntArray(0)
         @Volatile private var rawWanted = false
+        @Volatile var ultraHdrWanted = false
+        /** Set when this lens refused a JPEG_R session; cleared when the lens or setting changes. */
+        private var ultraHdrBlocked = false
+        private var usingJpegR = false
         private var rawAvailable = false
         @Volatile private var focusRegion: MeteringRectangle? = null
         @Volatile private var aeLock = false
@@ -374,6 +415,10 @@ class CameraGLView @JvmOverloads constructor(
         }
         fun setFlash(mode: Flash) { flash = mode; applyRepeating() }
         fun setRaw(on: Boolean) { rawWanted = on; configLevel = 0; if (lenses().isNotEmpty()) openLens(lensIndex, keepRes = true) }
+        fun setUltraHdr(on: Boolean) {
+            ultraHdrWanted = on; ultraHdrBlocked = false; configLevel = 0
+            if (lenses().isNotEmpty()) openLens(lensIndex, keepRes = true)
+        }
         fun selectResolution(i: Int) { resIndex = i; configLevel = 0; openLens(lensIndex, keepRes = true) }
 
         fun setFront(on: Boolean) {
@@ -976,17 +1021,9 @@ class CameraGLView @JvmOverloads constructor(
             return out.sortedByDescending { area(it.size) }
         }
 
-        /** Default like an iPhone: the normal-mode size nearest 12MP (binned = cleaner, faster). */
-        private fun defaultResIndex(list: List<Res>): Int {
-            var best = -1
-            var bestD = Long.MAX_VALUE
-            for (i in list.indices) {
-                if (list[i].maxRes) continue
-                val d = abs(area(list[i].size) - 12_000_000L)
-                if (d < bestD) { bestD = d; best = i }
-            }
-            return if (best >= 0) best else 0
-        }
+        /** Largest normal-mode size that fits in memory; see [QualityPolicy.defaultResIndex]. */
+        private fun defaultResIndex(list: List<Res>): Int =
+            QualityPolicy.defaultResIndex(list.map { area(it.size) }, list.map { it.maxRes }, Runtime.getRuntime().maxMemory())
 
         private fun choosePreview(sizes: Array<Size>, aspect: Double): Size {
             // safe mode: 1280 preview is a guaranteed stream combination with a JPEG on every phone
@@ -1061,6 +1098,8 @@ class CameraGLView @JvmOverloads constructor(
                 rawAvailable = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW in caps &&
                     rawSizes != null && rawSizes.isNotEmpty()
                 val rawOn = rawWanted && rawAvailable && !maxRes
+                val hdrAvail = !maxRes && configLevel == 0 && !ultraHdrBlocked && UltraHdr.supported(map, res?.size)
+                usingJpegR = ultraHdrWanted && hdrAvail
 
                 onCaps?.invoke(
                     Caps(
@@ -1074,6 +1113,8 @@ class CameraGLView @JvmOverloads constructor(
                         flashAvailable = flashAvailable,
                         rawAvailable = rawAvailable && !maxRes,
                         rawOn = rawOn,
+                        ultraHdrAvailable = hdrAvail,
+                        ultraHdrOn = usingJpegR,
                         wbManual = wbManualOk || awbModes.size > 1,
                         focusManual = minFocus > 0f,
                         minFocusDiopters = minFocus,
@@ -1084,7 +1125,9 @@ class CameraGLView @JvmOverloads constructor(
                 reportZoom()
 
                 if (res != null) {
-                    jpegReader = ImageReader.newInstance(res.size.width, res.size.height, ImageFormat.JPEG, 2).also {
+                    // JPEG_R = Ultra HDR (SDR JPEG + camera gain map); only when the lens offers it
+                    val fmt = if (usingJpegR && Build.VERSION.SDK_INT >= 34) ImageFormat.JPEG_R else ImageFormat.JPEG
+                    jpegReader = ImageReader.newInstance(res.size.width, res.size.height, fmt, 2).also {
                         it.setOnImageAvailableListener({ r -> onJpegAvailable(r) }, bgHandler)
                     }
                 }
@@ -1182,6 +1225,14 @@ class CameraGLView @JvmOverloads constructor(
                         override fun onConfigureFailed(s: CameraCaptureSession) {
                             // Not every phone supports every stream combination (RAW + 50MP, big
                             // previews on budget chips...). Step down until one works.
+                            if (usingJpegR) {
+                                    // drop Ultra HDR first; keep the user's RAW and resolution
+                                    usingJpegR = false
+                                    ultraHdrBlocked = true
+                                    onCameraError?.invoke("Ultra HDR isn't available with these settings, using standard JPEG")
+                                    bgHandler?.post { openLens(lensIndex, keepRes = true) }
+                                    return
+                                }
                             when (configLevel) {
                                 0 -> {
                                     configLevel = 1
@@ -1323,10 +1374,18 @@ class CameraGLView @JvmOverloads constructor(
             }
 
             if (still) {
-                pickMode(ch?.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES),
-                    CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)?.let { b.set(CaptureRequest.NOISE_REDUCTION_MODE, it) }
-                pickMode(ch?.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES),
-                    CameraMetadata.EDGE_MODE_HIGH_QUALITY)?.let { b.set(CaptureRequest.EDGE_MODE, it) }
+                // noise reduction / sharpening: see noiseMode. Each falls back to what the camera offers.
+                val nrAvail = ch?.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)
+                val edgeAvail = ch?.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)
+                val (nrWant, edgeWant) = when (nrMode) {
+                    2 -> listOf(CameraMetadata.NOISE_REDUCTION_MODE_MINIMAL, CameraMetadata.NOISE_REDUCTION_MODE_FAST) to
+                         listOf(CameraMetadata.EDGE_MODE_FAST)
+                    3 -> listOf(CameraMetadata.NOISE_REDUCTION_MODE_OFF, CameraMetadata.NOISE_REDUCTION_MODE_MINIMAL) to
+                         listOf(CameraMetadata.EDGE_MODE_OFF, CameraMetadata.EDGE_MODE_FAST)
+                    else -> listOf(CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY) to listOf(CameraMetadata.EDGE_MODE_HIGH_QUALITY)
+                }
+                nrWant.firstOrNull { nrAvail != null && it in nrAvail }?.let { b.set(CaptureRequest.NOISE_REDUCTION_MODE, it) }
+                edgeWant.firstOrNull { edgeAvail != null && it in edgeAvail }?.let { b.set(CaptureRequest.EDGE_MODE, it) }
                 pickMode(ch?.get(CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES),
                     CameraMetadata.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY)?.let { b.set(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, it) }
                 pickMode(ch?.get(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES),
@@ -1529,11 +1588,6 @@ class CameraGLView @JvmOverloads constructor(
                 var err: String? = null
                 val name = PhotoProcessor.newBaseName()
                 try {
-                    val lut = spec.lutSource?.let { LutTable.load(context, it) }
-                    val bmp = PhotoProcessor.render(
-                        bytes, PhotoProcessor.exifRotation(bytes), spec.aspectLong, spec.aspectShort,
-                        lut, spec.fx
-                    )
                     val focal = r.get(CaptureResult.LENS_FOCAL_LENGTH)
                     val meta = PhotoProcessor.Meta(
                         iso = r.get(CaptureResult.SENSOR_SENSITIVITY),
@@ -1545,8 +1599,22 @@ class CameraGLView @JvmOverloads constructor(
                         look = spec.lookName,
                         lensLabel = lensLabel
                     )
-                    uri = PhotoProcessor.saveJpeg(context, bmp, meta, name)
-                    bmp.recycle()
+                    val dims = PhotoProcessor.jpegSize(bytes)
+                    if (PhotoProcessor.canPassThrough(spec.lutSource, spec.fx, dims[0], dims[1], spec.aspectLong, spec.aspectShort)) {
+                        // nothing to change: keep the camera's file bit-for-bit (incl. an Ultra HDR gain map)
+                        uri = PhotoProcessor.saveCameraJpeg(context, bytes, meta, name)
+                    } else {
+                        if (spec.keepOriginal) {
+                            // untouched source first, so a processing failure can never lose the shot
+                            PhotoProcessor.saveCameraJpeg(context, bytes, meta.copy(look = "ORIGINAL"), name + "_ORIG", PhotoProcessor.ORIGINALS)
+                        }
+                        val lut = spec.lutSource?.let { LutTable.load(context, it) }
+                        val rot = PhotoProcessor.exifRotation(bytes)
+                        val bmp = PhotoProcessor.render(bytes, rot, spec.aspectLong, spec.aspectShort, lut, spec.fx)
+                        UltraHdr.carryGainmap(bytes, bmp, rot, spec.aspectLong, spec.aspectShort)
+                        uri = PhotoProcessor.saveJpeg(context, bmp, meta, name, cameraJpeg = bytes)
+                        bmp.recycle()
+                    }
                     if (uri == null) err = "Could not save the photo"
                 } catch (e: OutOfMemoryError) {
                     err = "Not enough memory for this resolution"

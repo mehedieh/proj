@@ -43,7 +43,8 @@ class CubeData(
 object CubeParser {
     class CubeException(msg: String) : Exception(msg)
 
-    const val MAX_3D = 129
+    /** 144 (Presets Store style) is the largest seen in the wild; 160³ × 3 floats ≈ 49 MB. */
+    const val MAX_3D = 160
     const val MAX_1D = 65536
 
     fun parse(input: InputStream): CubeData {

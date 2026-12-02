@@ -42,7 +42,7 @@ class ExportSheet(private val a: EditorActivity) {
             return s
         }
         seg("Format", "fmt", listOf("JPEG", "PNG", "DNG"), 0)
-        seg("JPEG quality", "q", listOf("80", "90", "95", "100"), 2)
+        seg("JPEG quality", "q", listOf("80", "90", "95", "100"), 3)
         seg("Size", "size", listOf("Original", "4096", "2048", "1080"), 0)
         seg("Metadata", "meta", listOf("Keep", "Keep, no location", "Strip all"), 1)
         seg("File name", "name", listOf("Name_edit", "CKMRA_date"), 0)
@@ -101,7 +101,7 @@ class ExportSheet(private val a: EditorActivity) {
         val fmt = prefs.getInt("fmt", 0).coerceIn(0, 2)
         val png = fmt == 1
         val dng = fmt == 2
-        val quality = intArrayOf(80, 90, 95, 100)[prefs.getInt("q", 2).coerceIn(0, 3)]
+        val quality = intArrayOf(80, 90, 95, 100)[prefs.getInt("q", 3).coerceIn(0, 3)]
         val maxSide = intArrayOf(0, 4096, 2048, 1080)[prefs.getInt("size", 0).coerceIn(0, 3)]
         val meta = prefs.getInt("meta", 1)
         val base = when (prefs.getInt("name", 0)) {
@@ -169,7 +169,7 @@ class ExportSheet(private val a: EditorActivity) {
         try {
             val tags = a.contentResolver.openInputStream(src)?.use { ins ->
                 val ex = ExifInterface(ins)
-                val list = PhotoProcessor.COPY_TAGS + if (keepGps) GPS else emptyList()
+                val list = PhotoProcessor.CAMERA_TAGS.filter { !it.startsWith("GPS") } + if (keepGps) GPS else emptyList()
                 list.associateWith { ex.getAttribute(it) }
             } ?: return
             a.contentResolver.openFileDescriptor(dest, "rw")?.use { pfd ->

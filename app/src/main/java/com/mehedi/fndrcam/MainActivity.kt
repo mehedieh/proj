@@ -130,6 +130,8 @@ class MainActivity : AppCompatActivity() {
     private var soundOn = true
     private var volumeAction = 0              // 0 shutter, 1 zoom, 2 off
     private var rawOn = false
+    private var ultraHdrOn = false
+    private var keepOriginal = true
     private var front = false
 
     // ---------- capture ----------
@@ -961,7 +963,8 @@ class MainActivity : AppCompatActivity() {
             lutSource = look?.source,
             fx = fx,
             aspectLong = long,
-            aspectShort = short
+            aspectShort = short,
+            keepOriginal = keepOriginal
         )
         b.cameraView.takePicture(spec,
             onCaptured = { runOnUiThread { capturingNow = false; setBusyUi() } },
@@ -1377,6 +1380,45 @@ class MainActivity : AppCompatActivity() {
 
         row("RESOLUTION", { resList.getOrNull(resIdx)?.let { "${it.label} · ${it.size.width}×${it.size.height}" } ?: "—" }) { cycleResolution() }
         row("RAW + JPG", { if (caps?.rawAvailable == true) onOff(rawOn) else "N/A" }) { toggleRaw() }
+        row("ULTRA HDR", {
+            val c = caps
+            when {
+                c == null || !c.ultraHdrAvailable -> "N/A"
+                else -> onOff(c.ultraHdrOn)
+            }
+        }) {
+            val c = caps
+            if (c == null || !c.ultraHdrAvailable) {
+                toast(if (!UltraHdr.platformSupports()) "Ultra HDR needs Android 14 or newer"
+                      else "This lens doesn't offer Ultra HDR at this resolution")
+            } else {
+                ultraHdrOn = !c.ultraHdrOn
+                prefs.edit().putBoolean("ultraHdr", ultraHdrOn).apply()
+                b.cameraView.setUltraHdr(ultraHdrOn)
+                // the session reopens; reflect the wanted state until the camera reports back
+                caps = c.copy(ultraHdrOn = ultraHdrOn)
+            }
+        }
+        row("KEEP ORIGINAL", { onOff(keepOriginal) }) {
+            keepOriginal = !keepOriginal
+            prefs.edit().putBoolean("keepOriginal", keepOriginal).apply()
+            toast(if (keepOriginal) "With a look or effects on, the untouched camera JPEG is also saved to Pictures/CKMRA/Originals"
+                  else "Only the graded photo is saved")
+        }
+        row("NOISE REDUCTION", {
+            val names = listOf("AUTO", "HIGH", "LOW", "OFF")
+            val m = b.cameraView.noiseMode
+            if (m == 0) "AUTO · " + names[b.cameraView.effectiveNoiseMode()] else names[m]
+        }) {
+            b.cameraView.noiseMode = (b.cameraView.noiseMode + 1) % 4
+            prefs.edit().putInt("noiseMode", b.cameraView.noiseMode).apply()
+            toast(when (b.cameraView.effectiveNoiseMode()) {
+                1 -> if (b.cameraView.softNrChip) "High: smoothest, but on this phone it can look painted (watercolour)"
+                     else "High: the camera's strongest smoothing and sharpening"
+                2 -> "Low: keeps fine texture, a little grain in the dark"
+                else -> "Off: most detail and most noise"
+            })
+        }
         row("GRID", { OverlayView.GRID_NAMES[gridMode] }) {
             gridMode = (gridMode + 1) % OverlayView.GRID_NAMES.size; if (!cleanUi) b.overlay.grid = gridMode; updateChips()
         }
@@ -1411,6 +1453,10 @@ class MainActivity : AppCompatActivity() {
         aspectIdx = prefs.getInt("aspect", 0).coerceIn(0, aspects.size - 1)
         flash = CameraGLView.Flash.values().getOrElse(prefs.getInt("flash", 0)) { CameraGLView.Flash.OFF }
         timerIdx = prefs.getInt("timer", 0).coerceIn(0, timers.size - 1)
+        b.cameraView.noiseMode = prefs.getInt("noiseMode", 0).coerceIn(0, 3)
+        keepOriginal = prefs.getBoolean("keepOriginal", true)
+        ultraHdrOn = prefs.getBoolean("ultraHdr", false)
+        b.cameraView.preferUltraHdr(ultraHdrOn)
         gridMode = prefs.getInt("grid", OverlayView.GRID_CROSS).coerceIn(0, OverlayView.GRID_NAMES.size - 1)
         levelOn = prefs.getBoolean("level", true)
         histOn = prefs.getBoolean("hist", true)
@@ -1445,8 +1491,9 @@ class MainActivity : AppCompatActivity() {
         io.execute {
             val free = try { StatFs(filesDir.path).availableBytes } catch (e: Exception) { -1L }
             val px = res?.let { it.size.width.toLong() * it.size.height } ?: 12_000_000L
-            // ~0.5 bytes per pixel for a quality-97 JPEG, plus ~2 bytes per pixel for a DNG
-            val perShot = (px * (if (raw) 2.5 else 0.5)).toLong().coerceAtLeast(1L)
+            // ~0.7 bytes per pixel for a quality-100 JPEG (twice with KEEP ORIGINAL), plus ~2 for a DNG
+            val jpg = if (keepOriginal) 1.4 else 0.7
+            val perShot = (px * (if (raw) jpg + 2.0 else jpg)).toLong().coerceAtLeast(1L)
             val shots = if (free < 0) -1L else free / perShot
             runOnUiThread {
                 b.shotsLeft.text = when {

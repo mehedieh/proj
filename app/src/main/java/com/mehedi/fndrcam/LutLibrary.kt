@@ -32,7 +32,7 @@ object LutLibrary {
     const val DEFAULT_ID = "natural"
     private const val DIR = "luts"
     private const val N = 64          // output grid (matches the built-in 512x512 LUT images)
-    private const val MAX_CUBE = 129  // largest .cube we accept (65 and 33 are the usual sizes)
+    
 
     private fun c(hex: String) = android.graphics.Color.parseColor(hex)
 
@@ -82,9 +82,31 @@ object LutLibrary {
             Look("sepia", "SEPIA PRINT", "SEPIA", "asset:sepia_lut.png", false, c("#A07850"),
                 FxParams(grain = 0.25f, vignette = 0.2f, border = Borders.PRINT)),
             Look(EMBER_ID, "EMBER PROCESSION", "EMBER", "cube-asset:luts/ember_procession.cube", false, c("#C2532B"),
-                FxParams(grain = 0.15f, grainSize = 0.2f, grainBlur = 0.5f))
+                FxParams(grain = 0.15f, grainSize = 0.2f, grainBlur = 0.5f)),
+            // ---- bundled film LUTs (tools/cube2png.py). Pure colour transforms: no grain, glow,
+            // blur or border is added, so the photo is exactly the LUT applied to the camera image.
+            pure("kodak_portra400_v2", "KODAK PORTRA 400 V2", "PORTRA V2", "kodak_portra400_v2_lut.png", "#D9A07A"),
+            pure("ml_portra160", "PORTRA 160 · MASTIN", "PTR 160", "ml_portra160_lut.png", "#C9A48C"),
+            pure("ml_portra400", "PORTRA 400 · MASTIN", "PTR 400", "ml_portra400_lut.png", "#D19470"),
+            pure("ml_portra800", "PORTRA 800 · MASTIN", "PTR 800", "ml_portra800_lut.png", "#B97A5E"),
+            pure("ml_fuji160ns", "FUJI 160NS · MASTIN", "160NS", "ml_fuji160ns_lut.png", "#6F9C83"),
+            pure("ml_400h_neutral", "FUJI 400H NEUTRAL · MASTIN", "400H N", "ml_400h_neutral_lut.png", "#8DA89A"),
+            pure("ml_400h_blue", "FUJI 400H BLUE · MASTIN", "400H B", "ml_400h_blue_lut.png", "#6F95B8"),
+            pure("natura1600", "NATURA 1600", "NAT1600", "natura1600_lut.png", "#7C8B5C"),
+            pure("cinestill_800t", "CINESTILL 800T", "CS 800T", "cinestill_800t_lut.png", "#3D6FB0"),
+            pure("asteroid_city", "ASTEROID CITY", "ASTEROID", "asteroid_city_lut.png", "#E0A84F"),
+            pure("og_green_fade", "OG GREEN FADE", "OG FADE", "og_green_fade_lut.png", "#5E7D5A"),
+            pure("cool_teal_25", "COOL TEAL", "TEAL 25", "lut25_lut.png", "#2E8C8C"),
+            pure("ml_panf", "PAN F · MASTIN", "PAN F", "ml_panf_lut.png", "#9A9A9A"),
+            pure("ml_hp5", "HP5 · MASTIN", "HP5", "ml_hp5_lut.png", "#7A7A7A"),
+            pure("ml_delta3200", "DELTA 3200 · MASTIN", "D3200", "ml_delta3200_lut.png", "#5A5A5A"),
+            pure("tmax_p3200", "T-MAX P3200", "TMAX3200", "tmax_p3200_lut.png", "#454545")
         )
     }
+
+    private fun pure(id: String, name: String, short: String, asset: String, color: String) =
+        Look(id, name, short, "asset:$asset", false, c(color))
+
 
     /** Your bundled LUT; a low-key warm festival grade (sRGB/Rec.709 in, Rec.709 out). */
     const val EMBER_ID = "ember_procession"
@@ -151,6 +173,8 @@ object LutLibrary {
             stream.use { com.mehedi.fndrcam.editor.CubeParser.parse(it) }
         } catch (e: com.mehedi.fndrcam.editor.CubeParser.CubeException) {
             throw ImportException(e.message ?: "Not a valid .cube LUT")
+        } catch (e: OutOfMemoryError) {
+            throw ImportException("This LUT is too large for the memory available")
         }
 
         val title = (cube.title ?: displayName?.substringBeforeLast('.') ?: "CUSTOM")

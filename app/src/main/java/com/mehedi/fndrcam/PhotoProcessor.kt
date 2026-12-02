@@ -64,6 +64,34 @@ object PhotoProcessor {
         else -> ExifInterface.ORIENTATION_NORMAL
     }
 
+    /** JPEG quality for every image this app encodes. 100 = least loss; the file is larger. */
+    const val JPEG_Q = 100
+    const val ORIGINALS = "$FOLDER/Originals"
+
+    /** Centre crop (x, y, w, h); see [QualityPolicy.cropRect]. */
+    fun cropRect(sw: Int, sh: Int, aspectLong: Int, aspectShort: Int): IntArray =
+        QualityPolicy.cropRect(sw, sh, aspectLong, aspectShort)
+
+    /** True when the look and effects would not change a single pixel. */
+    fun isNeutral(lutSource: String?, fx: FxParams): Boolean =
+        (lutSource == null || fx.intensity <= 0.001f) && fx.grain <= 0.001f && fx.blur <= 0.001f &&
+            fx.halation <= 0.001f && fx.bloom <= 0.001f && fx.vignette <= 0.001f && fx.border == Borders.NONE
+
+    /**
+     * True when the camera's own JPEG can be saved byte-for-byte: no look, no effects and no crop.
+     * Then nothing is decoded or re-encoded, so there is zero generation loss.
+     */
+    fun canPassThrough(lutSource: String?, fx: FxParams, sw: Int, sh: Int, aspectLong: Int, aspectShort: Int): Boolean {
+        return isNeutral(lutSource, fx) && QualityPolicy.isFullFrame(sw, sh, aspectLong, aspectShort)
+    }
+
+    /** Pixel size of the camera JPEG, read from its header without decoding it. */
+    fun jpegSize(jpeg: ByteArray): IntArray {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, o)
+        return intArrayOf(o.outWidth, o.outHeight)
+    }
+
     /**
      * @param rotation clockwise degrees needed to make the decoded pixels upright
      * @param aspectLong/aspectShort target shape, e.g. 4:3, applied to the long/short sides
@@ -80,18 +108,12 @@ object PhotoProcessor {
             val sw = dec.width
             val sh = dec.height
 
-            // centre-crop in source space so long:short matches the chosen aspect
-            val target = aspectLong.toDouble() / aspectShort.toDouble()
-            val srcLong = maxOf(sw, sh)
-            val srcShort = minOf(sw, sh)
-            var cropLong = srcLong
-            var cropShort = srcShort
-            if (srcLong.toDouble() / srcShort > target) cropLong = (srcShort * target).roundToInt()
-            else cropShort = (srcLong / target).roundToInt()
-            val cw = if (sw >= sh) cropLong else cropShort
-            val ch = if (sw >= sh) cropShort else cropLong
-            val cx0 = (sw - cw) / 2
-            val cy0 = (sh - ch) / 2
+            // centre-crop in source space so long:short matches the chosen aspect (no scaling)
+            val cr = cropRect(sw, sh, aspectLong, aspectShort)
+            val cx0 = cr[0]
+            val cy0 = cr[1]
+            val cw = cr[2]
+            val ch = cr[3]
 
             val rot = ((rotation % 360) + 360) % 360
             val turned = rot == 90 || rot == 270
@@ -169,11 +191,11 @@ object PhotoProcessor {
         }
     }
 
-    internal fun insertPending(ctx: Context, displayName: String, mime: String): Uri? {
+    internal fun insertPending(ctx: Context, displayName: String, mime: String, folder: String = FOLDER): Uri? {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, mime)
-            put(MediaStore.Images.Media.RELATIVE_PATH, FOLDER)
+            put(MediaStore.Images.Media.RELATIVE_PATH, folder)
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         return ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
@@ -184,16 +206,26 @@ object PhotoProcessor {
         ctx.contentResolver.update(uri, values, null, null)
     }
 
-    fun saveJpeg(ctx: Context, bmp: Bitmap, meta: Meta, baseName: String): Uri? {
+    /**
+     * Saves the processed photo at JPEG quality [JPEG_Q]. [cameraJpeg] is the camera's original
+     * file: its EXIF (exposure, white balance, flash, capture time, sub-seconds, lens...) is copied
+     * across, then the app's own tags are added. If the bitmap carries an Ultra HDR gain map
+     * (Android 14+), Bitmap.compress writes it too.
+     */
+    fun saveJpeg(ctx: Context, bmp: Bitmap, meta: Meta, baseName: String, cameraJpeg: ByteArray? = null): Uri? {
         val cr = ctx.contentResolver
         val uri = insertPending(ctx, "$baseName.jpg", "image/jpeg") ?: return null
         try {
-            cr.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 97, it) }
+            cr.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_Q, it) }
                 ?: throw IllegalStateException("no output stream")
             try {
                 cr.openFileDescriptor(uri, "rw")?.use { pfd ->
                     val ex = ExifInterface(pfd.fileDescriptor)
-                    writeMeta(ex, meta)
+                    cameraJpeg?.let { copyCameraExif(it, ex) }
+                    writeMeta(ex, meta, keepCameraTime = cameraJpeg != null)
+                    ex.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+                    ex.setAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION, bmp.width.toString())
+                    ex.setAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION, bmp.height.toString())
                     ex.saveAttributes()
                 }
             } catch (e: Exception) {
@@ -208,21 +240,92 @@ object PhotoProcessor {
         }
     }
 
-    private fun writeMeta(ex: ExifInterface, m: Meta) {
+    private fun writeMeta(ex: ExifInterface, m: Meta, keepCameraTime: Boolean = false) {
         val now = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(Date())
-        ex.setAttribute(ExifInterface.TAG_MAKE, Build.MANUFACTURER)
-        ex.setAttribute(ExifInterface.TAG_MODEL, Build.MODEL)
+        if (ex.getAttribute(ExifInterface.TAG_MAKE) == null) ex.setAttribute(ExifInterface.TAG_MAKE, Build.MANUFACTURER)
+        if (ex.getAttribute(ExifInterface.TAG_MODEL) == null) ex.setAttribute(ExifInterface.TAG_MODEL, Build.MODEL)
         ex.setAttribute(ExifInterface.TAG_SOFTWARE, "CKMRA")
-        ex.setAttribute(ExifInterface.TAG_DATETIME, now)
-        ex.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, now)
+        // the moment the shutter fired, not the moment processing finished
+        if (!keepCameraTime || ex.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) == null) {
+            ex.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, now)
+            ex.setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, now)
+        }
+        if (ex.getAttribute(ExifInterface.TAG_DATETIME) == null || !keepCameraTime) ex.setAttribute(ExifInterface.TAG_DATETIME, now)
+        if (ex.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL) == null) {
+            val off = SimpleDateFormat("XXX", Locale.US).format(Date())
+            ex.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, off)
+            ex.setAttribute(ExifInterface.TAG_OFFSET_TIME, off)
+        }
         ex.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, "${m.look} / ${m.lensLabel}")
-        ex.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
         m.iso?.let { ex.setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, it.toString()) }
         m.exposureNs?.let { ex.setAttribute(ExifInterface.TAG_EXPOSURE_TIME, (it / 1_000_000_000.0).toString()) }
         m.fNumber?.let { ex.setAttribute(ExifInterface.TAG_F_NUMBER, it.toString()) }
         m.focalMm?.let { ex.setAttribute(ExifInterface.TAG_FOCAL_LENGTH, "${(it * 1000).roundToInt()}/1000") }
         m.focal35?.let { if (it > 0) ex.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, it.toString()) }
         m.evBias?.let { ex.setAttribute(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, "${(it * 100).roundToInt()}/100") }
+    }
+
+    /**
+     * Every EXIF tag worth keeping from the camera's JPEG. Orientation, pixel dimensions and the
+     * embedded thumbnail are left out on purpose: the processed image is upright and may be cropped.
+     */
+    internal val CAMERA_TAGS = listOf(
+        ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_DATETIME,
+        ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
+        ExifInterface.TAG_SUBSEC_TIME, ExifInterface.TAG_SUBSEC_TIME_ORIGINAL, ExifInterface.TAG_SUBSEC_TIME_DIGITIZED,
+        ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_OFFSET_TIME_DIGITIZED,
+        ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_APERTURE_VALUE,
+        ExifInterface.TAG_SHUTTER_SPEED_VALUE, ExifInterface.TAG_BRIGHTNESS_VALUE, ExifInterface.TAG_MAX_APERTURE_VALUE,
+        ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, ExifInterface.TAG_SENSITIVITY_TYPE,
+        ExifInterface.TAG_EXPOSURE_PROGRAM, ExifInterface.TAG_EXPOSURE_MODE, ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
+        ExifInterface.TAG_METERING_MODE, ExifInterface.TAG_LIGHT_SOURCE, ExifInterface.TAG_FLASH,
+        ExifInterface.TAG_WHITE_BALANCE, ExifInterface.TAG_FOCAL_LENGTH, ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
+        ExifInterface.TAG_DIGITAL_ZOOM_RATIO, ExifInterface.TAG_SCENE_CAPTURE_TYPE, ExifInterface.TAG_SCENE_TYPE,
+        ExifInterface.TAG_SUBJECT_DISTANCE, ExifInterface.TAG_SUBJECT_DISTANCE_RANGE,
+        ExifInterface.TAG_LENS_MAKE, ExifInterface.TAG_LENS_MODEL, ExifInterface.TAG_LENS_SPECIFICATION,
+        ExifInterface.TAG_COLOR_SPACE, ExifInterface.TAG_EXIF_VERSION, ExifInterface.TAG_GAIN_CONTROL,
+        ExifInterface.TAG_CONTRAST, ExifInterface.TAG_SATURATION, ExifInterface.TAG_SHARPNESS,
+        ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE,
+        ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
+        ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP, ExifInterface.TAG_GPS_PROCESSING_METHOD
+    )
+
+    private fun copyCameraExif(cameraJpeg: ByteArray, dst: ExifInterface) {
+        try {
+            val src = ExifInterface(ByteArrayInputStream(cameraJpeg))
+            for (t in CAMERA_TAGS) src.getAttribute(t)?.let { dst.setAttribute(t, it) }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    /**
+     * Saves the camera's JPEG exactly as delivered (pixels untouched, never re-encoded) and adds the
+     * app's tags. The camera's EXIF orientation is kept, so viewers turn it upright.
+     * [folder] is [FOLDER] for a normal photo or [ORIGINALS] for the untouched copy of a graded shot.
+     */
+    fun saveCameraJpeg(ctx: Context, jpeg: ByteArray, meta: Meta, baseName: String, folder: String = FOLDER): Uri? {
+        val cr = ctx.contentResolver
+        val uri = insertPending(ctx, "$baseName.jpg", "image/jpeg", folder) ?: return null
+        try {
+            cr.openOutputStream(uri)?.use { it.write(jpeg) } ?: throw IllegalStateException("no output stream")
+            try {
+                cr.openFileDescriptor(uri, "rw")?.use { pfd ->
+                    // saveAttributes rewrites only the EXIF segment; the compressed image data is copied as-is
+                    val ex = ExifInterface(pfd.fileDescriptor)
+                    writeMeta(ex, meta, keepCameraTime = true)
+                    ex.saveAttributes()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            publish(ctx, uri)
+            return uri
+        } catch (e: Exception) {
+            e.printStackTrace()
+            try { cr.delete(uri, null, null) } catch (_: Exception) {}
+            return null
+        }
     }
 
     /** RAW pixels copied out of the camera's buffer, so the reader can be reused at once. */
@@ -289,7 +392,7 @@ object PhotoProcessor {
 
         val uri = insertPending(ctx, newBaseName() + "_crop.jpg", "image/jpeg") ?: return null
         try {
-            cr.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 97, it) }
+            cr.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_Q, it) }
                 ?: throw IllegalStateException("no output stream")
             try {
                 cr.openFileDescriptor(uri, "rw")?.use { pfd ->

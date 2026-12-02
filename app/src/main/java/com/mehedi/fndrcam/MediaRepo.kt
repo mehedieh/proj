@@ -20,9 +20,10 @@ object MediaRepo {
         val base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val path = MediaStore.Images.Media.RELATIVE_PATH
         val mimeCol = MediaStore.Images.Media.MIME_TYPE
-        val sel = "($path LIKE ? OR $path LIKE ?) AND ($mimeCol = ?" + (if (withDng) " OR $mimeCol = ?)" else ")")
-        val args = if (withDng) arrayOf("Pictures/CKMRA%", "Pictures/FndrCam%", "image/jpeg", DNG_MIME)
-                   else arrayOf("Pictures/CKMRA%", "Pictures/FndrCam%", "image/jpeg")
+        // untouched originals of graded shots (KEEP ORIGINAL) live in a subfolder and stay out of the roll
+        val sel = "($path LIKE ? OR $path LIKE ?) AND $path NOT LIKE ? AND ($mimeCol = ?" + (if (withDng) " OR $mimeCol = ?)" else ")")
+        val args = if (withDng) arrayOf("Pictures/CKMRA%", "Pictures/FndrCam%", "${PhotoProcessor.ORIGINALS}%", "image/jpeg", DNG_MIME)
+                   else arrayOf("Pictures/CKMRA%", "Pictures/FndrCam%", "${PhotoProcessor.ORIGINALS}%", "image/jpeg")
         val order = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
         val out = ArrayList<Pair<Uri, Boolean>>()
         try {
