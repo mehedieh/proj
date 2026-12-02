@@ -98,15 +98,26 @@ object PhotoProcessor {
      */
     fun render(
         jpeg: ByteArray, rotation: Int, aspectLong: Int, aspectShort: Int,
-        lut: LutTable?, fx: FxParams = FxParams()
+        lut: LutTable?, fx: FxParams = FxParams(),
+        /** Further exposures, already aligned to [jpeg] (same size and rotation): multiple exposure. */
+        extra: List<ByteArray> = emptyList(),
+        blend: BlendMode = BlendMode.AVERAGE
     ): Bitmap {
         val strength = fx.intensity
         @Suppress("DEPRECATION")
         val dec = BitmapRegionDecoder.newInstance(jpeg, 0, jpeg.size, false)
             ?: throw IllegalStateException("Could not read camera image")
+        val extraDec = ArrayList<BitmapRegionDecoder>(extra.size)
         try {
             val sw = dec.width
             val sh = dec.height
+            for (e in extra) {
+                @Suppress("DEPRECATION")
+                val d = BitmapRegionDecoder.newInstance(e, 0, e.size, false)
+                    ?: throw IllegalStateException("Could not read an exposure")
+                extraDec.add(d)
+                if (d.width != sw || d.height != sh) throw IllegalStateException("Exposures differ in size")
+            }
 
             // centre-crop in source space so long:short matches the chosen aspect (no scaling)
             val cr = cropRect(sw, sh, aspectLong, aspectShort)
@@ -130,12 +141,25 @@ object PhotoProcessor {
                 val so = BitmapFactory.Options().apply {
                     inPreferredConfig = Bitmap.Config.ARGB_8888; inSampleSize = sample
                 }
-                val small = dec.decodeRegion(Rect(cx0, cy0, cx0 + cw, cy0 + ch), so)
+                val rect = Rect(cx0, cy0, cx0 + cw, cy0 + ch)
+                val small = dec.decodeRegion(rect, so)
                 val mw = small.width
                 val mh = small.height
                 val mp = IntArray(mw * mh)
                 small.getPixels(mp, 0, mw, 0, 0, mw, mh)
                 small.recycle()
+                if (extraDec.isNotEmpty()) {
+                    val layers = arrayListOf(mp)
+                    for (d in extraDec) {
+                        val eb = d.decodeRegion(rect, so)
+                        val ep = IntArray(mw * mh)
+                        // same rect and sample size give the same size; guard anyway
+                        eb.getPixels(ep, 0, mw, 0, 0, minOf(mw, eb.width), minOf(mh, eb.height))
+                        eb.recycle()
+                        layers.add(ep)
+                    }
+                    ExposureBlend.blend(blend, layers, mp.size, mp)
+                }
                 lut?.apply(mp, mp.size, strength)
                 Effects.buildBlurMap(mp, mw, mh)
             } else null
@@ -144,6 +168,8 @@ object PhotoProcessor {
             val seedY = rnd.nextFloat() * Effects.NOISE_SIZE
             val px = IntArray(cw * STRIP)
             val tmp = if (rot != 0) IntArray(cw * STRIP) else null
+            val layerBufs = List(extraDec.size) { IntArray(cw * STRIP) }
+            val layers = if (extraDec.isEmpty()) null else listOf(px) + layerBufs
 
             var y0 = 0
             while (y0 < ch) {
@@ -152,6 +178,15 @@ object PhotoProcessor {
                 region.getPixels(px, 0, cw, 0, 0, cw, h)
                 region.recycle()
                 val n = cw * h
+                if (layers != null) {
+                    // multiple exposure: blend the camera frames first, then grade once (like film)
+                    for ((i, d) in extraDec.withIndex()) {
+                        val rr = d.decodeRegion(Rect(cx0, cy0 + y0, cx0 + cw, cy0 + y0 + h), opts)
+                        rr.getPixels(layerBufs[i], 0, cw, 0, 0, cw, h)
+                        rr.recycle()
+                    }
+                    ExposureBlend.blend(blend, layers, n, px)
+                }
                 lut?.apply(px, n, strength)
                 Effects.apply(px, cw, h, y0, cw, ch, map, fx, seedX, seedY)
                 when (rot) {
@@ -188,6 +223,7 @@ object PhotoProcessor {
             return out
         } finally {
             dec.recycle()
+            for (d in extraDec) d.recycle()
         }
     }
 

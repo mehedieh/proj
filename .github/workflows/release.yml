@@ -1,11 +1,17 @@
-name: Release APK
+name: Release APK + Play bundle
 
 # Runs when a version tag is pushed, e.g. v2.0.0 (publishing a release on GitHub
-# with a new tag does this too). Builds a signed release APK and attaches it to
-# that tag's GitHub Release.
+# with a new tag does this too). Builds a signed release APK (for GitHub) and a
+# signed Android App Bundle (.aab, for Google Play) and attaches both to that
+# tag's GitHub Release. Can also be started by hand from the Actions tab.
 on:
   push:
     tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version name, e.g. 2.1.0'
+        required: true
 
 permissions:
   contents: write
@@ -29,7 +35,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.14.3'
 
       - name: Restore signing key from secrets
         env:
@@ -41,28 +47,46 @@ jobs:
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ckmra-release.jks"
 
-      - name: Build signed release APK
+      - name: Build signed release APK and Play bundle
         env:
           CKMRA_KEYSTORE: ${{ runner.temp }}/ckmra-release.jks
           CKMRA_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           CKMRA_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           CKMRA_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          # versionCode must grow with every Play upload; the run number always does
+          CODE="${{ github.run_number }}"
+          # GitHub APK (keeps the "Buy me a coffee" sheet)
           gradle assembleRelease --no-daemon --stacktrace \
-            -PversionName="$VERSION" -PversionCode="${{ github.run_number }}"
+            -PversionName="$VERSION" -PversionCode="$CODE"
+          # Google Play bundle (Play payments policy: no outside payment links)
+          gradle bundleRelease --no-daemon --stacktrace \
+            -PversionName="$VERSION" -PversionCode="$CODE" -PplayStore=true
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/CKMRA-$VERSION.apk"
-          (cd dist && sha256sum "CKMRA-$VERSION.apk" > "CKMRA-$VERSION.apk.sha256")
+          cp app/build/outputs/bundle/release/app-release.aab "dist/CKMRA-$VERSION-play.aab"
+          (cd dist && sha256sum CKMRA-* > SHA256SUMS.txt)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Upload build files
+        uses: actions/upload-artifact@v4
+        with:
+          name: CKMRA-${{ env.VERSION }}
+          path: dist/*
+          if-no-files-found: error
 
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           name: CKMRA ${{ github.ref_name }}
           generate_release_notes: true
           files: |
             dist/*.apk
-            dist/*.sha256
+            dist/*.aab
+            dist/SHA256SUMS.txt
 
       - name: Remove signing key
         if: always()

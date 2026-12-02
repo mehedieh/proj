@@ -12,6 +12,7 @@ class AboutActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val b = ActivityAboutBinding.inflate(layoutInflater)
         setContentView(b.root)
+        SystemBars.fit(this, b.root)
 
         b.github.text = "GITHUB — ${getString(R.string.github_handle)} ↗"
         b.instagram.text = "INSTAGRAM — ${getString(R.string.instagram_handle)} ↗"
@@ -19,6 +20,7 @@ class AboutActivity : AppCompatActivity() {
         b.github.setOnClickListener { open(getString(R.string.github_url)) }
         b.instagram.setOnClickListener { open(getString(R.string.instagram_url)) }
         b.coffee.setOnClickListener { com.mehedi.fndrcam.editor.ui.Sheets.coffee(this) }
+        if (!BuildConfig.SHOW_DONATE) b.coffee.visibility = android.view.View.GONE
         b.backButton.setOnClickListener { finish() }
     }
 

@@ -99,7 +99,9 @@ class CameraGLView @JvmOverloads constructor(
         val aspectLong: Int,
         val aspectShort: Int,
         /** Also save the camera's untouched JPEG (Pictures/CKMRA/Originals) when the look changes pixels. */
-        val keepOriginal: Boolean = true
+        val keepOriginal: Boolean = true,
+        /** Set while a multiple exposure is running: the frame joins it instead of being saved alone. */
+        val multi: MultiExposure? = null
     )
 
     enum class Flash { OFF, AUTO, ON, TORCH }
@@ -179,6 +181,13 @@ class CameraGLView @JvmOverloads constructor(
     fun setUltraHdr(on: Boolean) = queueEvent { renderer.setUltraHdr(on) }
     /** Startup preference: applied when the camera opens, without reopening it. */
     fun preferUltraHdr(on: Boolean) { renderer.ultraHdrWanted = on }
+
+    /**
+     * Multiple exposure: [ghost] is the upright blend of the frames shot so far (null = none).
+     * The preview then shows that blend combined with the live image using the same mode, so the
+     * next exposure can be lined up exactly as it will come out.
+     */
+    fun setGhost(ghost: Bitmap?, mode: BlendMode, frames: Int) = queueEvent { renderer.setGhost(ghost, mode, frames) }
     fun setFlash(mode: Flash) = queueEvent { renderer.setFlash(mode) }
     fun setPeaking(on: Boolean) = queueEvent { renderer.peaking = on }
     fun setZebra(on: Boolean) = queueEvent { renderer.zebra = on }
@@ -237,6 +246,14 @@ class CameraGLView @JvmOverloads constructor(
         private var uBlurTex = 0
         private var uNoiseN = 0
         private var uNoiseL = 0
+        private var uGhostTex = 0
+        private var uGhostP = 0
+        private var uGhostRect = 0
+        private var ghostTex = 0
+        private var ghostBmp: Bitmap? = null
+        private var ghostDirty = false
+        private var ghostMode = 0
+        private var ghostFrames = 0
 
         // blur passes for diffusion / bloom / halation: quarter-size ping-pong targets
         private var blurProgram = 0
@@ -534,6 +551,9 @@ class CameraGLView @JvmOverloads constructor(
             uBlurTex = GLES20.glGetUniformLocation(program, "uBlurTex")
             uNoiseN = GLES20.glGetUniformLocation(program, "uNoiseN")
             uNoiseL = GLES20.glGetUniformLocation(program, "uNoiseL")
+            uGhostTex = GLES20.glGetUniformLocation(program, "uGhostTex")
+            uGhostP = GLES20.glGetUniformLocation(program, "uGhostP")
+            uGhostRect = GLES20.glGetUniformLocation(program, "uGhostRect")
 
             blurProgram = buildProgram(BLUR_VERT, BLUR_FRAG)
             bPos = GLES20.glGetAttribLocation(blurProgram, "aPosition")
@@ -549,6 +569,9 @@ class CameraGLView @JvmOverloads constructor(
             GLES20.glUniform1i(uBlurTex, 2)
             GLES20.glUniform1i(uNoiseN, 3)
             GLES20.glUniform1i(uNoiseL, 4)
+            GLES20.glUniform1i(uGhostTex, 5)
+            ghostTex = 0
+            ghostDirty = ghostBmp != null // the texture died with the old context
 
             noiseNearest = makeNoiseTexture(GLES20.GL_NEAREST)
             noiseLinear = makeNoiseTexture(GLES20.GL_LINEAR)
@@ -603,6 +626,38 @@ class CameraGLView @JvmOverloads constructor(
             if (ratio > 1f) { scaleX = 1f / ratio; scaleY = 1f } else { scaleX = 1f; scaleY = ratio }
         }
 
+        fun setGhost(bmp: Bitmap?, mode: BlendMode, frames: Int) {
+            val old = ghostBmp
+            ghostBmp = bmp
+            ghostMode = if (bmp == null) 0 else mode.code
+            ghostFrames = frames
+            ghostDirty = true
+            if (old != null && old !== bmp) old.recycle()
+        }
+
+        /** Uploads a new ghost bitmap on the GL thread. */
+        private fun syncGhost() {
+            if (!ghostDirty) return
+            ghostDirty = false
+            val b = ghostBmp
+            if (b == null || b.isRecycled) {
+                if (ghostTex != 0) { GLES20.glDeleteTextures(1, intArrayOf(ghostTex), 0); ghostTex = 0 }
+                return
+            }
+            if (ghostTex == 0) {
+                val t = IntArray(1)
+                GLES20.glGenTextures(1, t, 0)
+                ghostTex = t[0]
+            }
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ghostTex)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0)
+        }
+
         private fun lutTexture(src: String?): Int {
             if (src == null) return 0
             lutTex[src]?.let { return it }
@@ -611,7 +666,7 @@ class CameraGLView @JvmOverloads constructor(
             return t
         }
 
-        private fun drawQuad(lut: Int, mix: Float, effects: Boolean, blurTex: Int = 0) {
+        private fun drawQuad(lut: Int, mix: Float, effects: Boolean, blurTex: Int = 0, ghost: Boolean = true) {
             GLES20.glUseProgram(program)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
@@ -646,6 +701,23 @@ class CameraGLView @JvmOverloads constructor(
                 GLES20.glUniform4f(uFx1, 0f, 0f, 0f, 0f)
                 GLES20.glUniform4f(uFx2, 0f, 1f, 0f, 0f)
             }
+            val g = ghostBmp
+            if (ghost && ghostTex != 0 && ghostMode != 0 && g != null && cropW > 0 && cropH > 0) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ghostTex)
+                GLES20.glUniform1i(uGhostTex, 5)
+                // centre-crop the upright full-frame ghost to the framed aspect, like the still
+                val ga = g.width.toFloat() / g.height
+                val ra = cropW.toFloat() / cropH
+                var sx = 1f
+                var sy = 1f
+                if (ga > ra) sx = ra / ga else sy = ga / ra
+                GLES20.glUniform4f(uGhostRect, (1f - sx) / 2f, (1f - sy) / 2f, sx, sy)
+                // the front preview is mirrored, the saved frames are not
+                GLES20.glUniform4f(uGhostP, ghostMode.toFloat(), ghostFrames.toFloat(), if (front) 1f else 0f, 0f)
+            } else {
+                GLES20.glUniform4f(uGhostP, 0f, 0f, 0f, 0f)
+            }
             GLES20.glUniformMatrix4fv(uStMatrix, 1, false, stMatrix, 0)
             GLES20.glUniform2f(uScale, scaleX, scaleY)
 
@@ -674,6 +746,7 @@ class CameraGLView @JvmOverloads constructor(
 
             val lut = lutTexture(lookSource)
             val mix = fx.intensity
+            syncGhost()
 
             // Side passes drawn into the back buffer's corner, read back, then painted over below.
             if (cropW > 0 && cropH > 0 && surfaceW >= 160 && surfaceH >= 160) {
@@ -801,7 +874,8 @@ class CameraGLView @JvmOverloads constructor(
         private fun meter(lut: Int, mix: Float) {
             val n = meterSize
             GLES20.glViewport(0, 0, n, n)
-            drawQuad(lut, mix, effects = false)
+            // meter this exposure alone (as Canon does): the held frames must not pull auto exposure
+            drawQuad(lut, mix, effects = false, ghost = false)
             meterBuf.rewind()
             GLES20.glReadPixels(0, 0, n, n, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, meterBuf)
             meterBuf.rewind()
@@ -1600,6 +1674,14 @@ class CameraGLView @JvmOverloads constructor(
                         lensLabel = lensLabel
                     )
                     val dims = PhotoProcessor.jpegSize(bytes)
+                    val me = spec.multi
+                    if (me != null) {
+                        // one exposure of a sequence: stored (and, on the last frame, blended and saved)
+                        val res = me.addFrame(bytes, meta, spec)
+                        developing.decrementAndGet()
+                        onSaved(res.uri, res.error)
+                        return
+                    }
                     if (PhotoProcessor.canPassThrough(spec.lutSource, spec.fx, dims[0], dims[1], spec.aspectLong, spec.aspectShort)) {
                         // nothing to change: keep the camera's file bit-for-bit (incl. an Ultra HDR gain map)
                         uri = PhotoProcessor.saveCameraJpeg(context, bytes, meta, name)
@@ -1649,7 +1731,8 @@ class CameraGLView @JvmOverloads constructor(
             if (developing.get() >= 3) { onCaptured(); onSaved(null, "Still developing, one moment"); return }
 
             val maxRes = maxResNow()
-            val wantRaw = rawReader != null && !maxRes
+            // a multiple-exposure frame is one layer of a blend: no DNG for it
+            val wantRaw = rawReader != null && !maxRes && spec.multi == null
             val evBias = if (manualActive()) null else evSteps * evStepSize
             // field of view as a 35mm-equivalent focal length, including zoom
             val eff = if (lens.equiv > 0) (lens.equiv * zoom).roundToInt() else 0
@@ -1880,6 +1963,9 @@ class CameraGLView @JvmOverloads constructor(
                 uniform sampler2D uBlurTex;
                 uniform sampler2D uNoiseN;
                 uniform sampler2D uNoiseL;
+                uniform sampler2D uGhostTex;
+                uniform vec4 uGhostP;     // mode (0 = off), frames already shot, mirror, -
+                uniform vec4 uGhostRect;  // crop of the ghost: offset xy, size zw
                 varying vec2 vUv;
                 vec3 screen(vec3 a, vec3 b) { return vec3(1.0) - (vec3(1.0) - a) * (vec3(1.0) - b); }
                 vec3 applyLut(vec3 color) {
@@ -1901,8 +1987,21 @@ class CameraGLView @JvmOverloads constructor(
                     return mix(n1, n2, fract(blueColor)).rgb;
                 }
                 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+                // multiple exposure: same formulas as ExposureBlend.kt (gamma 2.2 light maths)
+                vec3 meBlend(vec3 live, vec3 g, float mode, float k) {
+                    if (mode < 1.5) return pow(min(pow(live, vec3(2.2)) + pow(g, vec3(2.2)), vec3(1.0)), vec3(1.0 / 2.2));
+                    if (mode < 2.5) return pow((pow(g, vec3(2.2)) * k + pow(live, vec3(2.2))) / (k + 1.0), vec3(1.0 / 2.2));
+                    if (mode < 3.5) return luma(live) > luma(g) ? live : g;
+                    if (mode < 4.5) return luma(live) < luma(g) ? live : g;
+                    return vec3(1.0) - (vec3(1.0) - live) * (vec3(1.0) - g);
+                }
                 void main() {
                     vec3 col = texture2D(uCameraTex, vTexCoord).rgb;
+                    if (uGhostP.x > 0.5) {
+                        vec2 gu = vec2(uGhostP.z > 0.5 ? 1.0 - vUv.x : vUv.x, 1.0 - vUv.y);
+                        vec3 g = texture2D(uGhostTex, uGhostRect.xy + gu * uGhostRect.zw).rgb;
+                        col = meBlend(clamp(col, 0.0, 1.0), g, uGhostP.x, max(uGhostP.y, 1.0));
+                    }
                     if (uUseLut > 0.5) col = mix(col, applyLut(clamp(col, 0.0, 1.0)), uLutMix);
                     // film effects: same formulas as Effects.kt (CPU photo path)
                     if (uFx2.w > 0.5) {

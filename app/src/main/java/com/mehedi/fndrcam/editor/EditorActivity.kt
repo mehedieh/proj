@@ -104,6 +104,7 @@ class EditorActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityEditorBinding.inflate(layoutInflater)
         setContentView(b.root)
+        onBackPressedDispatcher.addCallback(this, backCallback)
         store = EditStore(this)
         looksPanel = LooksPanel(this)
         tools = ToolsController(this)
@@ -154,12 +155,14 @@ class EditorActivity : AppCompatActivity() {
         backBtn.setOnClickListener { finish() }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        // back closes an open tool first, then leaves the editor (edits are saved)
-        if (::tools.isInitialized && tools.active != null) { tools.close(); return }
-        @Suppress("DEPRECATION")
-        super.onBackPressed()
+    /** Back closes an open tool first, then leaves the editor (edits are saved). Android 16-safe. */
+    private val backCallback = object : androidx.activity.OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            if (::tools.isInitialized && tools.active != null) { tools.close(); return }
+            isEnabled = false
+            onBackPressedDispatcher.onBackPressed()
+            isEnabled = true
+        }
     }
 
     override fun onPause() {

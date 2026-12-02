@@ -37,6 +37,7 @@ class BinActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityBinBinding.inflate(layoutInflater)
         setContentView(b.root)
+        SystemBars.fit(this, b.root)
         b.backButton.setOnClickListener { finish() }
         b.grid.layoutManager = GridLayoutManager(this, 3)
         b.grid.adapter = Adapter()

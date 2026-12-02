@@ -30,6 +30,7 @@ class CropActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityCropBinding.inflate(layoutInflater)
         setContentView(b.root)
+        SystemBars.fit(this, b.root)
 
         val u = intent.getStringExtra("uri")?.let { Uri.parse(it) }
         if (u == null) { finish(); return }

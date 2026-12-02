@@ -5,15 +5,20 @@ plugins {
 
 android {
     namespace = "com.mehedi.fndrcam"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.mehedi.ckmra"
         minSdk = 29
-        targetSdk = 34
+        // Google Play: new apps and updates must target API 36 since Aug 31, 2026
+        targetSdk = 36
         // The release workflow passes these from the git tag (v2.0.0 -> 2.0.0) and the run number.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("versionName") as String?) ?: "2.0.0"
+        // Play builds (-PplayStore=true) hide the bKash "Buy me a coffee" sheet: Google Play's
+        // payments policy doesn't allow in-app links to payment methods outside Play billing.
+        val playStore = (project.findProperty("playStore") as String?) == "true"
+        buildConfigField("boolean", "SHOW_DONATE", (!playStore).toString())
     }
 
     // Release signing comes from environment variables (GitHub secrets in CI).
@@ -50,6 +55,7 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 

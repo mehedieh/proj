@@ -38,6 +38,7 @@ class GalleryActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityGalleryBinding.inflate(layoutInflater)
         setContentView(b.root)
+        SystemBars.fit(this, b.root)
         b.backButton.setOnClickListener { finish() }
         b.binButton.setOnClickListener { startActivity(Intent(this, BinActivity::class.java)) }
         val prefs = getSharedPreferences("ckmra", MODE_PRIVATE)

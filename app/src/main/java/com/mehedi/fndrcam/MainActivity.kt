@@ -132,6 +132,15 @@ class MainActivity : AppCompatActivity() {
     private var rawOn = false
     private var ultraHdrOn = false
     private var keepOriginal = true
+
+    // multiple exposure
+    private var meOn = false
+    private var meMode = BlendMode.BRIGHT
+    private var meTarget = 2
+    /** Lives in the companion so a half-shot sequence survives the activity being recreated. */
+    private var meSession: MultiExposure?
+        get() = heldMe
+        set(v) { heldMe = v }
     private var front = false
 
     // ---------- capture ----------
@@ -172,6 +181,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        SystemBars.fit(this, b.root)
+        onBackPressedDispatcher.addCallback(this, backCallback)
         prefs = getSharedPreferences("ckmra", MODE_PRIVATE)
         loadPrefs()
 
@@ -274,6 +285,7 @@ class MainActivity : AppCompatActivity() {
         // ---- format pill ----
         b.aspectBtn.setOnClickListener { aspectIdx = (aspectIdx + 1) % aspects.size; applyAspect(); savePrefs(); tickHaptic(it) }
         b.afBadge.setOnClickListener { releaseFocus() }
+        b.meBadge.setOnClickListener { showMeActions() }
 
         // ---- editor ----
         buildEditor()
@@ -345,18 +357,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // leaving the camera drops an unfinished multiple exposure (sources in Originals stay);
+        // a recreated activity (theme / display change) keeps it
+        meSession?.onChanged = null
+        if (isFinishing) { meSession?.discard(); meSession = null }
         sound?.release()
         io.shutdown()
         super.onDestroy()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (editorOpen) { closeEditor(save = false); return }
-        if (slot != Slot.EXPOSURE) { showSlot(Slot.EXPOSURE); return }
-        if (cleanUi) { setCleanUi(false); return }
-        @Suppress("DEPRECATION")
-        super.onBackPressed()
+    /**
+     * Back closes the open editor / control slot / clean view first. Uses the back dispatcher:
+     * apps targeting Android 16 no longer get onBackPressed() calls.
+     */
+    private val backCallback = object : androidx.activity.OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            if (editorOpen) { closeEditor(save = false); return }
+            // never lose a half-shot multiple exposure to a stray back gesture
+            if ((meSession?.count ?: 0) > 0) { showMeActions(); return }
+            if (slot != Slot.EXPOSURE) { showSlot(Slot.EXPOSURE); return }
+            if (cleanUi) { setCleanUi(false); return }
+            isEnabled = false
+            onBackPressedDispatcher.onBackPressed()
+            isEnabled = true
+        }
     }
 
     // ---------- hardware keys ----------
@@ -964,7 +988,8 @@ class MainActivity : AppCompatActivity() {
             fx = fx,
             aspectLong = long,
             aspectShort = short,
-            keepOriginal = keepOriginal
+            keepOriginal = keepOriginal,
+            multi = if (meOn) meSessionOrNew() else null
         )
         b.cameraView.takePicture(spec,
             onCaptured = { runOnUiThread { capturingNow = false; setBusyUi() } },
@@ -976,7 +1001,9 @@ class MainActivity : AppCompatActivity() {
                         sessionShots++
                         b.shotCount.text = sessionShots.toString()
                         showThumb(uri); updateShotsLeft()
-                    } else toast(err ?: "Capture failed")
+                    } else if (err != null) toast(err)
+                    else if (!meOn) toast("Capture failed")
+                    // (no uri and no error: a multiple-exposure frame was stored; the badge updates itself)
                 }
             })
     }
@@ -1405,6 +1432,9 @@ class MainActivity : AppCompatActivity() {
             toast(if (keepOriginal) "With a look or effects on, the untouched camera JPEG is also saved to Pictures/CKMRA/Originals"
                   else "Only the graded photo is saved")
         }
+        row("MULTI EXPOSURE", { if (meOn) "$meTarget · ${meMode.label}" else "OFF" }) {
+            dialog.dismiss(); showMultiExposureSheet()
+        }
         row("NOISE REDUCTION", {
             val names = listOf("AUTO", "HIGH", "LOW", "OFF")
             val m = b.cameraView.noiseMode
@@ -1432,7 +1462,9 @@ class MainActivity : AppCompatActivity() {
         row("SHUTTER SOUND", { onOff(soundOn) }) { soundOn = !soundOn }
         row("VOLUME KEYS", { listOf("SHUTTER", "ZOOM", "VOLUME")[volumeAction] }) { volumeAction = (volumeAction + 1) % 3 }
         row("IMPORT .CUBE LUT", { "+" }) { dialog.dismiss(); launchImport() }
-        row("BUY ME A COFFEE", { "›" }) { dialog.dismiss(); com.mehedi.fndrcam.editor.ui.Sheets.coffee(this) }
+        if (BuildConfig.SHOW_DONATE) {
+            row("BUY ME A COFFEE", { "›" }) { dialog.dismiss(); com.mehedi.fndrcam.editor.ui.Sheets.coffee(this) }
+        }
         row("ABOUT", { "›" }) { dialog.dismiss(); openAbout() }
 
         val scroll = ScrollView(this).apply {
@@ -1455,6 +1487,14 @@ class MainActivity : AppCompatActivity() {
         timerIdx = prefs.getInt("timer", 0).coerceIn(0, timers.size - 1)
         b.cameraView.noiseMode = prefs.getInt("noiseMode", 0).coerceIn(0, 3)
         keepOriginal = prefs.getBoolean("keepOriginal", true)
+        meOn = prefs.getBoolean("meOn", false)
+        meMode = BlendMode.values().getOrNull(prefs.getInt("meMode", BlendMode.BRIGHT.ordinal)) ?: BlendMode.BRIGHT
+        meTarget = prefs.getInt("meTarget", 2).coerceIn(2, 9)
+        meSession?.let { s ->
+            if (s.closed) meSession = null
+            else { bindMe(s); s.configure(s.mode, s.target) } // re-sends the ghost to the new view
+        }
+        updateMeBadge()
         ultraHdrOn = prefs.getBoolean("ultraHdr", false)
         b.cameraView.preferUltraHdr(ultraHdrOn)
         gridMode = prefs.getInt("grid", OverlayView.GRID_CROSS).coerceIn(0, OverlayView.GRID_NAMES.size - 1)
@@ -1605,7 +1645,167 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
+    // ---------- multiple exposure ----------
+    private fun meSessionOrNew(): MultiExposure {
+        meSession?.let { if (!it.closed) return it }
+        MultiExposure.clearCache(this) // leftovers of a sequence the system killed
+        val s = MultiExposure(this, meMode, meTarget)
+        bindMe(s)
+        meSession = s
+        return s
+    }
+
+    private fun bindMe(s: MultiExposure) {
+        s.onChanged = { count, target, ghost ->
+            runOnUiThread {
+                if (meSession !== s) { ghost?.recycle(); return@runOnUiThread }
+                if (s.closed) meSession = null
+                b.cameraView.setGhost(ghost, s.mode, count)
+                updateMeBadge(count, target)
+                if (count > 0 && ghost != null) b.cameraView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            }
+        }
+    }
+
+    private fun updateMeBadge(count: Int = meSession?.count ?: 0, target: Int = meSession?.target ?: meTarget) {
+        if (!meOn) { b.meBadge.visibility = View.GONE; return }
+        b.meBadge.visibility = View.VISIBLE
+        b.meBadge.text = "ME ${count}/${target} · ${(meSession?.mode ?: meMode).label}"
+    }
+
+    /** Undo / finish / discard, from the badge or the back gesture. */
+    private fun showMeActions() {
+        val s = meSession
+        val n = s?.count ?: 0
+        if (s == null || n == 0) { showMultiExposureSheet(); return }
+        val items = arrayListOf("Undo last exposure")
+        if (n >= 2) items.add("Finish now · save $n exposures")
+        items.add("Settings")
+        items.add("Discard sequence")
+        AlertDialog.Builder(this)
+            .setTitle("Multiple exposure · $n of ${s.target}")
+            .setItems(items.toTypedArray()) { _, i ->
+                when (items[i]) {
+                    "Undo last exposure" -> s.undo { }
+                    "Settings" -> showMultiExposureSheet()
+                    "Discard sequence" -> confirmDiscardMe()
+                    else -> {
+                        pendingSaves++; setBusyUi()
+                        s.finishNow { r ->
+                            runOnUiThread {
+                                pendingSaves = max(0, pendingSaves - 1); setBusyUi()
+                                if (r.uri != null) {
+                                    sessionShots++
+                                    b.shotCount.text = sessionShots.toString()
+                                    showThumb(r.uri); updateShotsLeft()
+                                } else toast(r.error ?: "Could not save")
+                            }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Keep shooting", null)
+            .show()
+    }
+
+    private fun confirmDiscardMe(then: () -> Unit = {}) {
+        val s = meSession
+        if (s == null || s.count == 0) { then(); return }
+        AlertDialog.Builder(this)
+            .setTitle("Discard ${s.count} exposure(s)?")
+            .setMessage(if (keepOriginal) "The blend is lost. Source frames already saved in Pictures/CKMRA/Originals stay there."
+                        else "The frames shot so far will be lost.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Discard") { _, _ ->
+                s.discard()
+                meSession = null
+                b.cameraView.setGhost(null, meMode, 0)
+                updateMeBadge()
+                then()
+            }
+            .show()
+    }
+
+    private fun showMultiExposureSheet() {
+        val dialog = BottomSheetDialog(this)
+        val d = resources.displayMetrics.density
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((18 * d).toInt(), (18 * d).toInt(), (18 * d).toInt(), (24 * d).toInt())
+        }
+        fun text(t: String, size: Float, alpha: Int, bold: Boolean = false) = TextView(this).apply {
+            text = t; textSize = size; setTextColor(Color.argb(alpha, 255, 255, 255))
+            typeface = Typeface.create("sans-serif-condensed", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            letterSpacing = if (bold) 0.2f else 0.04f
+            setPadding((4 * d).toInt(), 0, (4 * d).toInt(), (10 * d).toInt())
+        }
+        list.addView(text("MULTIPLE EXPOSURE", 15f, 255, bold = true))
+        list.addView(text("After each shot the camera holds the frames and shows how they will blend, so you can line up the next one.", 12f, 170))
+        val hint = text(meMode.hint, 12f, 200)
+        fun apply() {
+            prefs.edit().putBoolean("meOn", meOn).putInt("meMode", meMode.ordinal).putInt("meTarget", meTarget).apply()
+            meSession?.configure(meMode, meTarget)
+            meSession?.let { b.cameraView.setGhost(null, meMode, 0) } // fresh ghost arrives from configure
+            hint.text = meMode.hint
+            updateMeBadge()
+        }
+        fun row(label: String, value: () -> String, onClick: () -> Unit) {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = getDrawable(R.drawable.card_bg)
+                setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (50 * d).toInt()).apply {
+                    bottomMargin = (8 * d).toInt()
+                }
+                isClickable = true; isFocusable = true
+            }
+            val l = TextView(this).apply {
+                text = label; setTextColor(Color.argb(210, 255, 255, 255)); textSize = 12f
+                typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL); letterSpacing = 0.1f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val v = TextView(this).apply {
+                text = value(); setTextColor(yellow); textSize = 12f
+                typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); letterSpacing = 0.08f
+            }
+            r.addView(l); r.addView(v)
+            r.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onClick(); v.text = value()
+            }
+            list.addView(r)
+        }
+        row("MULTIPLE EXPOSURE", { if (meOn) "ON" else "OFF" }) {
+            if (meOn && (meSession?.count ?: 0) > 0) {
+                dialog.dismiss()
+                confirmDiscardMe { meOn = false; apply() }
+            } else {
+                meOn = !meOn
+                if (!meOn) { meSession?.discard(); meSession = null; b.cameraView.setGhost(null, meMode, 0) }
+                apply()
+            }
+        }
+        row("BLEND", { meMode.label }) {
+            meMode = BlendMode.values()[(meMode.ordinal + 1) % BlendMode.values().size]
+            apply()
+        }
+        row("EXPOSURES", { "$meTarget" }) {
+            val min = maxOf(2, (meSession?.count ?: 0) + 1)
+            meTarget = if (meTarget >= 9) min else maxOf(min, meTarget + 1)
+            apply()
+        }
+        list.addView(hint)
+        list.addView(text(
+            "Exposure, focus, white balance, lens and front/back camera can all change between frames. " +
+            "The look is applied once to the blended photo. RAW is not saved for multiple exposures" +
+            (if (keepOriginal) "; each source frame is kept in Originals." else "."), 11f, 140))
+        dialog.setContentView(ScrollView(this).apply { addView(list) })
+        dialog.show()
+    }
+
     companion object {
+        private var heldMe: MultiExposure? = null
         private val ISO_STOPS = listOf(
             25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250,
             1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800, 16000, 25600
