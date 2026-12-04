@@ -16,23 +16,31 @@ import java.io.File
  * Each shot's camera JPEG is kept in the app cache. The first frame defines the geometry: later
  * frames shot with another lens, the front camera, another resolution or with the phone turned
  * are aligned to it once (rotated, centre-cropped and scaled to cover it), so they all share one
- * size and orientation. When the last frame arrives the frames are blended at full resolution
- * in [PhotoProcessor.render] (blend first, then the look, like film) and saved once.
+ * size and orientation.
  *
- * Thread-safety: frames arrive on the camera's processing thread; undo / finish / discard come
- * from the UI and run on [worker]. Every state change is @Synchronized.
+ * With [review] on (default), the sequence stops at the last frame and waits: the review screen
+ * places the second exposure (move / scale / rotate / mirror), picks the blend and its settings,
+ * and only then [finishNow] blends at full resolution in [PhotoProcessor.render] (blend first,
+ * then the look, like film) and saves once. Nothing is lost while experimenting.
+ *
+ * Thread-safety: frames arrive on the camera's processing thread; everything else comes from the
+ * UI and runs on [worker]. State changes are @Synchronized; [count], [params] and [target] are
+ * volatile so the UI can read them while a blend holds the lock.
  */
-class MultiExposure(ctx: Context, mode: BlendMode, target: Int) {
+class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boolean = true) {
 
-    /** Blend mode; may change mid-sequence (the preview and the final blend follow it). */
-    @Volatile var mode: BlendMode = mode
+    @Volatile var params: MeParams = params
         private set
+    val mode: BlendMode get() = params.mode
+
     /** Number of exposures that completes the sequence (2–9). */
     @Volatile var target: Int = target.coerceIn(2, 9)
         private set
 
     /** frames so far, target, small upright preview of the blend (null when no frames) */
     var onChanged: ((count: Int, target: Int, ghost: Bitmap?) -> Unit)? = null
+    /** the last frame is in and [review] is on: open the review screen */
+    var onReady: (() -> Unit)? = null
 
     private val app = ctx.applicationContext
     private val dir = File(app.cacheDir, "multiexp").apply { mkdirs() }
@@ -51,23 +59,43 @@ class MultiExposure(ctx: Context, mode: BlendMode, target: Int) {
     @Volatile var count: Int = 0
         private set
 
+    /** All frames are in and the sequence waits for the review screen. */
+    val full: Boolean get() = count >= target
+
     class Result(val uri: Uri?, val error: String?)
 
     companion object {
         fun clearCache(ctx: Context) {
             File(ctx.cacheDir, "multiexp").listFiles()?.forEach { it.delete() }
         }
+
+        /**
+         * The user's placement of a later exposure, as a matrix on a [w]×[h] upright image:
+         * about the centre, scale (mirrored if asked), rotate, then offset.
+         */
+        fun userMatrix(t: FillTransform, w: Int, h: Int, into: Matrix = Matrix()): Matrix {
+            into.reset()
+            into.postTranslate(-w / 2f, -h / 2f)
+            into.postScale(if (t.mirror) -t.scale else t.scale, t.scale)
+            into.postRotate(t.angle)
+            into.postTranslate(w / 2f + t.dx * w, h / 2f + t.dy * h)
+            return into
+        }
+    }
+
+    private fun run(task: () -> Unit) {
+        try { worker.execute(task) } catch (e: java.util.concurrent.RejectedExecutionException) { /* already closed */ }
     }
 
     /**
-     * Adds one camera JPEG. Returns the saved photo when this frame completes the sequence,
-     * an empty result (both null) when more frames are expected, or an error.
+     * Adds one camera JPEG. Returns the saved photo when this frame completes a sequence without
+     * review, an empty result (both null) when the frame was stored, or an error.
      */
     @Synchronized
     fun addFrame(bytes: ByteArray, meta: PhotoProcessor.Meta, spec: CameraGLView.CaptureSpec): Result {
         if (closed) return Result(null, "Multiple exposure was closed")
-        // a sequence whose blend failed stays full: finish / undo / discard it rather than adding frames
-        if (files.size >= target) return Result(null, "Sequence is full: tap the ME badge to finish, undo or discard")
+        // a full sequence (in review, or whose blend failed) never grows silently
+        if (files.size >= target) return Result(null, "All exposures are in: review and save, or undo one")
         val rot = ExposureBlend.normRot(PhotoProcessor.exifRotation(bytes))
         val dims = PhotoProcessor.jpegSize(bytes)
         val aligned: ByteArray
@@ -77,36 +105,40 @@ class MultiExposure(ctx: Context, mode: BlendMode, target: Int) {
             aligned = bytes
         } else {
             aligned = if (dims[0] == w0 && dims[1] == h0 && rot == rot0) bytes
-                      else align(bytes, rot, dims[0], dims[1])
+                      else align(bytes, rot, dims[0], dims[1], null)
         }
         if (spec.keepOriginal) {
             // every source frame as shot (Canon: "Save source imgs: All images")
             PhotoProcessor.saveCameraJpeg(app, bytes, meta.copy(look = "ME SOURCE ${files.size + 1}"),
                 "ME_${stamp}_${files.size + 1}", PhotoProcessor.ORIGINALS)
         }
-        val f = File(dir, "me_${stamp}_${files.size}.jpg")
+        val f = File(dir, "me_${stamp}_${files.size}_${System.nanoTime() % 100000}.jpg")
         f.writeBytes(aligned)
         files.add(f)
         count = files.size
         lastSpec = spec
-        if (files.size >= target) return composeAndSave()
+        if (files.size >= target) {
+            if (!review) return composeAndSave()
+            notifyChanged()
+            onReady?.invoke()
+            return Result(null, null)
+        }
         notifyChanged()
         return Result(null, null)
     }
 
-    private fun run(task: () -> Unit) {
-        try { worker.execute(task) } catch (e: java.util.concurrent.RejectedExecutionException) { /* already closed */ }
-    }
-
-    /** Changes blend mode and frame count; the count never drops to or below the frames already shot. */
-    fun configure(newMode: BlendMode, newTarget: Int) = run {
+    /** New blend settings and frame count; the count never drops below the frames already shot. */
+    fun configure(newParams: MeParams, newTarget: Int) = run {
         synchronized(this) {
             if (closed) return@synchronized
-            mode = newMode
-            target = newTarget.coerceIn(maxOf(2, files.size + 1), 9)
+            params = newParams
+            target = newTarget.coerceIn(maxOf(2, files.size), 9)
             notifyChanged()
         }
     }
+
+    /** Settings only (review screen): no ghost rebuild, the review renders its own preview. */
+    fun setParams(p: MeParams) { params = p }
 
     /** Removes the last frame (the "oops" button). */
     fun undo(done: () -> Unit) = run {
@@ -118,9 +150,21 @@ class MultiExposure(ctx: Context, mode: BlendMode, target: Int) {
         done()
     }
 
-    /** Saves what has been shot so far (needs at least two frames). */
-    fun finishNow(done: (Result) -> Unit) = run {
+    /** Swaps the first two frames: which one is the base (the silhouette) and which the fill. */
+    fun swapFirstTwo(done: () -> Unit) = run {
+        synchronized(this) {
+            if (!closed && files.size >= 2) {
+                val a = files[0]; files[0] = files[1]; files[1] = a
+                notifyChanged()
+            }
+        }
+        done()
+    }
+
+    /** Blends and saves what has been shot (at least two frames) with [p]. */
+    fun finishNow(p: MeParams = params, done: (Result) -> Unit) = run {
         val r = synchronized(this) {
+            params = p
             if (closed) Result(null, "Multiple exposure was closed")
             else if (files.size < 2) Result(null, "Take at least two exposures first")
             else composeAndSave()
@@ -145,12 +189,15 @@ class MultiExposure(ctx: Context, mode: BlendMode, target: Int) {
     private fun composeAndSave(): Result {
         val spec = lastSpec ?: return Result(null, "Nothing to save")
         val meta0 = firstMeta ?: return Result(null, "Nothing to save")
+        val p = params
         return try {
             val frames = files.map { it.readBytes() }
+            // the review's placement of the later exposures, baked once at full resolution
+            val extra = frames.drop(1).map { if (p.fill.identity) it else align(it, rot0, w0, h0, p.fill) }
             val lut = spec.lutSource?.let { LutTable.load(app, it) }
             val bmp = PhotoProcessor.render(frames[0], rot0, spec.aspectLong, spec.aspectShort, lut, spec.fx,
-                extra = frames.drop(1), blend = mode)
-            val meta = meta0.copy(look = "${spec.lookName} · MULTIPLE EXPOSURE ×${frames.size} ${mode.label}")
+                extra = extra, me = p)
+            val meta = meta0.copy(look = "${spec.lookName} · MULTIPLE EXPOSURE ×${frames.size} ${p.mode.label}")
             val uri = PhotoProcessor.saveJpeg(app, bmp, meta, PhotoProcessor.newBaseName() + "_ME", cameraJpeg = frames[0])
             bmp.recycle()
             close()
@@ -167,18 +214,18 @@ class MultiExposure(ctx: Context, mode: BlendMode, target: Int) {
     }
 
     /**
-     * Brings a frame shot with a different size or orientation onto the first frame's geometry:
-     * upright it, scale it to cover the first frame's upright frame (centre crop), and turn it
+     * Brings a frame onto the first frame's geometry: upright it, scale it to cover the first
+     * frame's upright frame (centre crop), apply the user's placement [user] if any, and turn it
      * back into the first frame's sensor orientation. Encoded at JPEG 100.
      */
-    private fun align(bytes: ByteArray, rot: Int, sw: Int, sh: Int): ByteArray {
+    private fun align(bytes: ByteArray, rot: Int, sw: Int, sh: Int, user: FillTransform?): ByteArray {
         val turned0 = rot0 == 90 || rot0 == 270
         val uw = if (turned0) h0 else w0          // first frame, upright
         val uh = if (turned0) w0 else h0
         val turned = rot == 90 || rot == 270
         val suw = if (turned) sh else sw          // this frame, upright
         val suh = if (turned) sw else sh
-        val cover = maxOf(uw.toFloat() / suw, uh.toFloat() / suh)
+        val cover = maxOf(uw.toFloat() / suw, uh.toFloat() / suh) * maxOf(1f, user?.scale ?: 1f)
         // decode no larger than needed (power-of-two sampling keeps it fast and light)
         var sample = 1
         while (cover * sample * 2 <= 1f) sample *= 2
@@ -195,10 +242,13 @@ class MultiExposure(ctx: Context, mode: BlendMode, target: Int) {
             val s = maxOf(uw.toFloat() / buw, uh.toFloat() / buh)
             m.postScale(s, s)
             m.postTranslate((uw - buw * s) / 2f, (uh - buh * s) / 2f)    // cover the first frame
+            if (user != null && !user.identity) m.postConcat(userMatrix(user, uw, uh))
             quarterTurn(m, (360 - rot0) % 360, uw, uh)                   // -> first frame's sensor space
             val out = Bitmap.createBitmap(w0, h0, Bitmap.Config.ARGB_8888)
             try {
-                Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
+                val c = Canvas(out)
+                c.drawColor(0xFF000000.toInt())                          // uncovered edges: black, neutral for every mode
+                c.drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
                 val bos = ByteArrayOutputStream(w0 * h0 / 2)
                 out.compress(Bitmap.CompressFormat.JPEG, PhotoProcessor.JPEG_Q, bos)
                 return bos.toByteArray()
@@ -219,32 +269,59 @@ class MultiExposure(ctx: Context, mode: BlendMode, target: Int) {
         }
     }
 
-    /** Small upright blend of the frames so far, for the viewfinder overlay. */
-    private fun ghost(): Bitmap? {
-        if (files.isEmpty()) return null
+    /**
+     * Small upright copies of the frames (long side ≤ [maxSide]), without placement: the review
+     * screen places and blends them live. Caller owns (and recycles) the bitmaps.
+     */
+    @Synchronized
+    fun uprightLayers(maxSide: Int): List<Bitmap> {
+        if (files.isEmpty()) return emptyList()
         var sample = 1
-        while (maxOf(w0, h0) / (sample * 2) >= 1200) sample *= 2
+        while (maxOf(w0, h0) / (sample * 2) >= maxSide) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        var gw = 0
-        var gh = 0
-        val layers = ArrayList<IntArray>()
+        val out = ArrayList<Bitmap>()
+        var w = 0
+        var h = 0
         for (f in files) {
             val b = BitmapFactory.decodeFile(f.path, opts) ?: continue
-            if (layers.isEmpty()) { gw = b.width; gh = b.height }
-            val p = IntArray(gw * gh)
-            b.getPixels(p, 0, gw, 0, 0, minOf(gw, b.width), minOf(gh, b.height))
-            b.recycle()
-            layers.add(p)
+            if (out.isEmpty()) { w = b.width; h = b.height }
+            // every frame exactly the first one's size (sampling can round differently)
+            val sized = if (b.width == w && b.height == h) b else Bitmap.createScaledBitmap(b, w, h, true).also { b.recycle() }
+            val up = if (rot0 == 0) sized else {
+                val r = Bitmap.createBitmap(sized, 0, 0, w, h, Matrix().apply { postRotate(rot0.toFloat()) }, true)
+                if (r !== sized) sized.recycle()
+                r
+            }
+            out.add(up)
         }
+        return out
+    }
+
+    /** Small upright blend of the frames so far, for the viewfinder (placement included). */
+    private fun ghost(): Bitmap? {
+        val layers = uprightLayers(1200)
         if (layers.isEmpty()) return null
-        val px = layers[0]
-        ExposureBlend.blend(mode, layers, px.size, px)
-        val sensor = Bitmap.createBitmap(px, gw, gh, Bitmap.Config.ARGB_8888)
-        if (rot0 == 0) return sensor
-        val m = Matrix().apply { postRotate(rot0.toFloat()) }
-        val up = Bitmap.createBitmap(sensor, 0, 0, gw, gh, m, true)
-        if (up !== sensor) sensor.recycle()
-        return up
+        val p = params
+        val w = layers[0].width
+        val h = layers[0].height
+        val px = ArrayList<IntArray>()
+        val m = Matrix()
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        for ((i, b) in layers.withIndex()) {
+            val src = if (i == 0 || p.fill.identity) b else {
+                val t = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                Canvas(t).apply { drawColor(0xFF000000.toInt()); drawBitmap(b, userMatrix(p.fill, w, h, m), paint) }
+                t
+            }
+            val a = IntArray(w * h)
+            src.getPixels(a, 0, w, 0, 0, w, h)
+            if (src !== b) src.recycle()
+            b.recycle()
+            px.add(a)
+        }
+        val out = px[0]
+        ExposureBlend.blend(p, px, out.size, out)
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 
     private fun notifyChanged() {

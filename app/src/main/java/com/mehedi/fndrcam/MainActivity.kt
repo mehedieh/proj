@@ -135,8 +135,15 @@ class MainActivity : AppCompatActivity() {
 
     // multiple exposure
     private var meOn = false
-    private var meMode = BlendMode.BRIGHT
+    private var meParams = MeParams()
+    private val meMode: BlendMode get() = meParams.mode
     private var meTarget = 2
+    private var meReviewOn = true
+    /** seconds between automatic exposures after the first press (0 = off): motion / ICM blends */
+    private var meAutoIdx = 0
+    private val meAutoSecs = floatArrayOf(0f, 0.5f, 1f, 2f, 3f)
+    private var meAutoLeft = 0
+    private val meAutoShot = Runnable { if (meAutoLeft > 0 && meOn && !capturingNow) capture() }
     /** Lives in the companion so a half-shot sequence survives the activity being recreated. */
     private var meSession: MultiExposure?
         get() = heldMe
@@ -172,8 +179,8 @@ class MainActivity : AppCompatActivity() {
         else Toast.makeText(this, "Camera permission is required", Toast.LENGTH_LONG).show()
     }
 
-    private val pickCube = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) importCube(uri)
+    private val pickCube = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) importCubes(uris)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -505,7 +512,11 @@ class MainActivity : AppCompatActivity() {
             Dial.SS -> { pro = Pro.SS; configureProDial() }
             Dial.ISO -> { pro = Pro.ISO; configureProDial() }
             Dial.FOCUS -> { pro = Pro.FOCUS; configureProDial() }
-            Dial.EV -> configureEvDial()
+            Dial.EV -> {
+                configureEvDial()
+                // with both shutter and ISO fixed there is nothing for EV to move: say so instead of a dead ruler
+                if (fullManual()) toast("Shutter and ISO are both manual, so this key is the light meter. Set shutter or ISO to AUTO to use EV")
+            }
             Dial.WB -> updateWbCard()
         }
         updateParamBtn()
@@ -929,6 +940,9 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- shutter ----------
     private fun onShutter() {
+        if (meAutoLeft > 0) {
+            meAutoLeft = 0; ui.removeCallbacks(meAutoShot); toast("Auto exposures stopped"); return
+        }
         if (editorOpen) closeEditor(save = true)
         if (counting) { cancelCountdown(); toast("Timer cancelled"); return }
         if (capturingNow) return
@@ -991,8 +1005,18 @@ class MainActivity : AppCompatActivity() {
             keepOriginal = keepOriginal,
             multi = if (meOn) meSessionOrNew() else null
         )
+        val me = spec.multi
+        if (me != null) {
+            // AUTO: the first press fires the whole sequence at a steady rhythm (move the phone
+            // between frames for motion blends: ICM swirls, drags, zoom bursts)
+            if (meAutoLeft > 0) meAutoLeft--
+            else if (meAutoSecs[meAutoIdx] > 0f) meAutoLeft = (me.target - me.count - 1).coerceAtLeast(0)
+        }
         b.cameraView.takePicture(spec,
-            onCaptured = { runOnUiThread { capturingNow = false; setBusyUi() } },
+            onCaptured = { runOnUiThread {
+                capturingNow = false; setBusyUi()
+                if (meAutoLeft > 0 && meOn) ui.postDelayed(meAutoShot, (meAutoSecs[meAutoIdx] * 1000).toLong())
+            } },
             onSaved = { uri, err ->
                 runOnUiThread {
                     pendingSaves = max(0, pendingSaves - 1)
@@ -1198,29 +1222,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun importCube(uri: Uri) {
-        toast("Importing LUT…")
+    /** Imports one or many .cube files (select several in the picker). One bad file doesn't stop the rest. */
+    private fun importCubes(uris: List<Uri>) {
+        toast(if (uris.size == 1) "Importing LUT…" else "Importing ${uris.size} LUTs…")
         io.execute {
-            val result = try {
-                Result.success(LutLibrary.importCube(this, uri))
-            } catch (e: LutLibrary.ImportException) {
-                Result.failure(e)
-            } catch (e: OutOfMemoryError) {
-                Result.failure(Exception("LUT is too large"))
-            } catch (e: Exception) {
-                e.printStackTrace()
-                Result.failure(Exception("That file isn't a valid .cube LUT"))
+            val added = ArrayList<Look>()
+            val failed = ArrayList<String>()
+            for (uri in uris) {
+                try {
+                    added.add(LutLibrary.importCube(this, uri))
+                } catch (e: OutOfMemoryError) {
+                    failed.add((LutLibrary.queryName(this, uri) ?: "LUT") + " (too large)")
+                } catch (e: Exception) {
+                    if (e !is LutLibrary.ImportException) e.printStackTrace()
+                    failed.add(LutLibrary.queryName(this, uri) ?: "a file")
+                }
             }
             runOnUiThread {
-                result.onSuccess { look ->
+                val last = added.lastOrNull()
+                if (last != null) {
                     looks = LutLibrary.all(this)
-                    lookAdapter.setLooks(looks, look.id)
-                    applyLook(look, fromUser = true)
+                    lookAdapter.setLooks(looks, last.id)
+                    applyLook(last, fromUser = true)
                     if (slot != Slot.LOOKS) showSlot(Slot.LOOKS)
                     b.cameraView.requestThumb()
-                    b.lookStrip.scrollToPosition(lookAdapter.positionOf(look.id).coerceAtLeast(0))
-                    toast("${look.name} added")
-                }.onFailure { toast(it.message ?: "Import failed") }
+                    b.lookStrip.scrollToPosition(lookAdapter.positionOf(last.id).coerceAtLeast(0))
+                }
+                val msg = when {
+                    failed.isEmpty() && added.size == 1 -> "${added[0].name} added"
+                    failed.isEmpty() -> "${added.size} LUTs added"
+                    added.isEmpty() && failed.size == 1 -> "Couldn't import ${failed[0]}: not a valid .cube LUT"
+                    else -> "${added.size} added, ${failed.size} couldn't be read: " + failed.take(3).joinToString(", ") +
+                        (if (failed.size > 3) "…" else "")
+                }
+                Toast.makeText(this, msg, if (failed.isEmpty()) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1488,11 +1523,20 @@ class MainActivity : AppCompatActivity() {
         b.cameraView.noiseMode = prefs.getInt("noiseMode", 0).coerceIn(0, 3)
         keepOriginal = prefs.getBoolean("keepOriginal", true)
         meOn = prefs.getBoolean("meOn", false)
-        meMode = BlendMode.values().getOrNull(prefs.getInt("meMode", BlendMode.BRIGHT.ordinal)) ?: BlendMode.BRIGHT
+        meParams = MeParams(
+            mode = BlendMode.values().getOrNull(prefs.getInt("meMode", BlendMode.BRIGHT.ordinal)) ?: BlendMode.BRIGHT,
+            opacity = prefs.getFloat("meOpacity", 1f),
+            threshold = prefs.getFloat("meThreshold", 0.35f),
+            softness = prefs.getFloat("meSoftness", 0.12f),
+            invert = prefs.getBoolean("meInvert", false),
+            monoBase = prefs.getBoolean("meMono", false)
+        )
         meTarget = prefs.getInt("meTarget", 2).coerceIn(2, 9)
+        meReviewOn = prefs.getBoolean("meReview", true)
+        meAutoIdx = prefs.getInt("meAuto", 0).coerceIn(0, meAutoSecs.size - 1)
         meSession?.let { s ->
             if (s.closed) meSession = null
-            else { bindMe(s); s.configure(s.mode, s.target) } // re-sends the ghost to the new view
+            else { bindMe(s); s.configure(s.params, s.target) } // re-sends the ghost to the new view
         }
         updateMeBadge()
         ultraHdrOn = prefs.getBoolean("ultraHdr", false)
@@ -1646,10 +1690,17 @@ class MainActivity : AppCompatActivity() {
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     // ---------- multiple exposure ----------
+    private fun saveMePrefs() {
+        prefs.edit().putBoolean("meOn", meOn).putInt("meMode", meParams.mode.ordinal).putInt("meTarget", meTarget)
+            .putFloat("meOpacity", meParams.opacity).putFloat("meThreshold", meParams.threshold)
+            .putFloat("meSoftness", meParams.softness).putBoolean("meInvert", meParams.invert)
+            .putBoolean("meMono", meParams.monoBase).putBoolean("meReview", meReviewOn).putInt("meAuto", meAutoIdx).apply()
+    }
+
     private fun meSessionOrNew(): MultiExposure {
         meSession?.let { if (!it.closed) return it }
         MultiExposure.clearCache(this) // leftovers of a sequence the system killed
-        val s = MultiExposure(this, meMode, meTarget)
+        val s = MultiExposure(this, meParams.copy(fill = FillTransform()), meTarget, review = meReviewOn)
         bindMe(s)
         meSession = s
         return s
@@ -1660,9 +1711,15 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (meSession !== s) { ghost?.recycle(); return@runOnUiThread }
                 if (s.closed) meSession = null
-                b.cameraView.setGhost(ghost, s.mode, count)
+                b.cameraView.setGhost(ghost, s.params, count)
                 updateMeBadge(count, target)
                 if (count > 0 && ghost != null) b.cameraView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            }
+        }
+        s.onReady = {
+            runOnUiThread {
+                meAutoLeft = 0; ui.removeCallbacks(meAutoShot)
+                if (meSession === s && !isFinishing) openMeReview(s)
             }
         }
     }
@@ -1670,38 +1727,63 @@ class MainActivity : AppCompatActivity() {
     private fun updateMeBadge(count: Int = meSession?.count ?: 0, target: Int = meSession?.target ?: meTarget) {
         if (!meOn) { b.meBadge.visibility = View.GONE; return }
         b.meBadge.visibility = View.VISIBLE
-        b.meBadge.text = "ME ${count}/${target} · ${(meSession?.mode ?: meMode).label}"
+        val auto = if (meAutoSecs[meAutoIdx] > 0f) " · AUTO" else ""
+        b.meBadge.text = "ME ${count}/${target} · ${(meSession?.mode ?: meMode).label}$auto"
     }
 
-    /** Undo / finish / discard, from the badge or the back gesture. */
+    /** The review / darkroom screen: place, blend, refine, save. */
+    private fun openMeReview(s: MultiExposure) {
+        if (s.count < 2) { toast("Take at least two exposures first"); return }
+        val look = currentLook()
+        val (_, long, short) = aspects[aspectIdx]
+        MeReview(this, s, look?.source, fx.intensity, long, short, yellow,
+            onSave = { p ->
+                meParams = p.copy(fill = FillTransform()); saveMePrefs()
+                pendingSaves++; setBusyUi()
+                s.finishNow(p) { r ->
+                    runOnUiThread {
+                        pendingSaves = max(0, pendingSaves - 1); setBusyUi()
+                        if (r.uri != null) {
+                            sessionShots++
+                            b.shotCount.text = sessionShots.toString()
+                            showThumb(r.uri); updateShotsLeft()
+                            toast("Multiple exposure saved")
+                        } else toast(r.error ?: "Could not save")
+                    }
+                }
+            },
+            onClose = { p ->
+                // back to the camera with the frames kept; the viewfinder follows the new settings
+                meParams = p.copy(fill = FillTransform()); saveMePrefs()
+                s.configure(p, s.target)
+            },
+            onDiscard = {
+                s.discard(); meSession = null
+                b.cameraView.setGhost(null, meParams, 0)
+                updateMeBadge()
+            }
+        ).show()
+    }
+
+    /** Review / undo / discard, from the badge or the back gesture. */
     private fun showMeActions() {
         val s = meSession
         val n = s?.count ?: 0
         if (s == null || n == 0) { showMultiExposureSheet(); return }
-        val items = arrayListOf("Undo last exposure")
-        if (n >= 2) items.add("Finish now · save $n exposures")
+        val items = ArrayList<String>()
+        if (n >= 2) items.add("Review & save · $n exposures")
+        items.add("Undo last exposure")
         items.add("Settings")
         items.add("Discard sequence")
         AlertDialog.Builder(this)
             .setTitle("Multiple exposure · $n of ${s.target}")
             .setItems(items.toTypedArray()) { _, i ->
-                when (items[i]) {
-                    "Undo last exposure" -> s.undo { }
-                    "Settings" -> showMultiExposureSheet()
-                    "Discard sequence" -> confirmDiscardMe()
-                    else -> {
-                        pendingSaves++; setBusyUi()
-                        s.finishNow { r ->
-                            runOnUiThread {
-                                pendingSaves = max(0, pendingSaves - 1); setBusyUi()
-                                if (r.uri != null) {
-                                    sessionShots++
-                                    b.shotCount.text = sessionShots.toString()
-                                    showThumb(r.uri); updateShotsLeft()
-                                } else toast(r.error ?: "Could not save")
-                            }
-                        }
-                    }
+                val it = items[i]
+                when {
+                    it.startsWith("Review") -> openMeReview(s)
+                    it.startsWith("Undo") -> s.undo { }
+                    it == "Settings" -> showMultiExposureSheet()
+                    else -> confirmDiscardMe()
                 }
             }
             .setNegativeButton("Keep shooting", null)
@@ -1717,14 +1799,48 @@ class MainActivity : AppCompatActivity() {
                         else "The frames shot so far will be lost.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Discard") { _, _ ->
+                meAutoLeft = 0; ui.removeCallbacks(meAutoShot)
                 s.discard()
                 meSession = null
-                b.cameraView.setGhost(null, meMode, 0)
+                b.cameraView.setGhost(null, meParams, 0)
                 updateMeBadge()
                 then()
             }
             .show()
     }
+
+    /**
+     * Starting points that photographers use for in-camera multiple exposures. Each sets the blend,
+     * frames and helpers, and explains how to shoot it.
+     */
+    private class MeStyle(val name: String, val how: String, val params: MeParams, val frames: Int, val auto: Int)
+    private val meStyles = listOf(
+        MeStyle("SILHOUETTE PORTRAIT",
+            "1) Backlit profile against a bright sky or wall, exposed for the background so the person is dark. " +
+            "2) Flowers, leaves or a city, filling the dark shape. Raise THRESHOLD if the fill leaks, lower it if the shape stays empty.",
+            MeParams(BlendMode.MASK, threshold = 0.35f, softness = 0.12f, monoBase = false), 2, 0),
+        MeStyle("COLOUR IN B&W",
+            "1) Your subject, a shadow on pavement, or hands against a white sky. It turns black & white. " +
+            "2) Something colourful: it appears only inside the dark shape.",
+            MeParams(BlendMode.MASK, threshold = 0.30f, softness = 0.06f, monoBase = true), 2, 0),
+        MeStyle("SKY IN THE SHAPE",
+            "1) A dark shape on a bright background; INVERT puts the fill into the bright parts instead. " +
+            "2) Clouds, foliage or texture.",
+            MeParams(BlendMode.MASK, threshold = 0.62f, softness = 0.10f, invert = true), 2, 0),
+        MeStyle("CLASSIC DOUBLE",
+            "Canon-style double exposure: the brighter of the two frames wins at every point. Portrait first, texture second.",
+            MeParams(BlendMode.BRIGHT), 2, 0),
+        MeStyle("NEON / DREAMY",
+            "Two portraits or a portrait and lights, layered softly. Move or scale the second face in review.",
+            MeParams(BlendMode.SCREEN, opacity = 0.85f), 2, 0),
+        MeStyle("MOTION BLOOM (ICM)",
+            "Press once: 4 exposures, 1 s apart. Keep the first still, then twist or drag the phone between the next ones. " +
+            "Sharp flowers float over painted motion.",
+            MeParams(BlendMode.AVERAGE), 4, 2),
+        MeStyle("FILM ADDITIVE",
+            "Adds light like film. Lower EV about 1 stop per extra frame or the result will be bright.",
+            MeParams(BlendMode.ADDITIVE), 2, 0)
+    )
 
     private fun showMultiExposureSheet() {
         val dialog = BottomSheetDialog(this)
@@ -1740,14 +1856,16 @@ class MainActivity : AppCompatActivity() {
             setPadding((4 * d).toInt(), 0, (4 * d).toInt(), (10 * d).toInt())
         }
         list.addView(text("MULTIPLE EXPOSURE", 15f, 255, bold = true))
-        list.addView(text("After each shot the camera holds the frames and shows how they will blend, so you can line up the next one.", 12f, 170))
+        list.addView(text("The camera holds each frame and shows the blend live, so you can line up the next one. " +
+            "After the last frame you can move, scale and rotate it and fine-tune the blend before saving.", 12f, 170))
         val hint = text(meMode.hint, 12f, 200)
+        val refresh = ArrayList<() -> Unit>()
         fun apply() {
-            prefs.edit().putBoolean("meOn", meOn).putInt("meMode", meMode.ordinal).putInt("meTarget", meTarget).apply()
-            meSession?.configure(meMode, meTarget)
-            meSession?.let { b.cameraView.setGhost(null, meMode, 0) } // fresh ghost arrives from configure
+            saveMePrefs()
+            meSession?.configure(meParams.copy(fill = meSession?.params?.fill ?: FillTransform()), meTarget)
             hint.text = meMode.hint
             updateMeBadge()
+            for (r in refresh) r()
         }
         fun row(label: String, value: () -> String, onClick: () -> Unit) {
             val r = LinearLayout(this).apply {
@@ -1770,6 +1888,7 @@ class MainActivity : AppCompatActivity() {
                 typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); letterSpacing = 0.08f
             }
             r.addView(l); r.addView(v)
+            refresh.add { v.text = value() }
             r.setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onClick(); v.text = value()
@@ -1782,12 +1901,29 @@ class MainActivity : AppCompatActivity() {
                 confirmDiscardMe { meOn = false; apply() }
             } else {
                 meOn = !meOn
-                if (!meOn) { meSession?.discard(); meSession = null; b.cameraView.setGhost(null, meMode, 0) }
+                if (!meOn) {
+                    meAutoLeft = 0; ui.removeCallbacks(meAutoShot)
+                    meSession?.discard(); meSession = null; b.cameraView.setGhost(null, meParams, 0)
+                }
                 apply()
             }
         }
+        var styleIdx = -1
+        val styleHow = text("", 11.5f, 190)
+        row("STYLE", { if (styleIdx < 0) "CHOOSE ›" else meStyles[styleIdx].name }) {
+            styleIdx = (styleIdx + 1) % meStyles.size
+            val st = meStyles[styleIdx]
+            meOn = true
+            meParams = st.params
+            meTarget = maxOf(st.frames, (meSession?.count ?: 0) + 1).coerceAtMost(9)
+            meAutoIdx = st.auto
+            styleHow.text = st.how
+            apply()
+        }
+        list.addView(styleHow)
         row("BLEND", { meMode.label }) {
-            meMode = BlendMode.values()[(meMode.ordinal + 1) % BlendMode.values().size]
+            val order = listOf(BlendMode.MASK, BlendMode.BRIGHT, BlendMode.SCREEN, BlendMode.ADDITIVE, BlendMode.AVERAGE, BlendMode.DARK)
+            meParams = meParams.copy(mode = order[(order.indexOf(meMode) + 1) % order.size])
             apply()
         }
         row("EXPOSURES", { "$meTarget" }) {
@@ -1795,10 +1931,22 @@ class MainActivity : AppCompatActivity() {
             meTarget = if (meTarget >= 9) min else maxOf(min, meTarget + 1)
             apply()
         }
+        row("B&W BASE", { if (meParams.monoBase) "ON" else "OFF" }) {
+            meParams = meParams.copy(monoBase = !meParams.monoBase); apply()
+        }
+        row("AUTO EXPOSURES", { val v = meAutoSecs[meAutoIdx]; if (v <= 0f) "OFF" else "EVERY ${if (v < 1f) "½" else v.toInt().toString()} S" }) {
+            meAutoIdx = (meAutoIdx + 1) % meAutoSecs.size; apply()
+        }
+        row("REVIEW BEFORE SAVING", { if (meReviewOn) "ON" else "OFF" }) {
+            meReviewOn = !meReviewOn
+            if ((meSession?.count ?: 0) == 0) { meSession?.discard(); meSession = null }
+            apply()
+        }
         list.addView(hint)
         list.addView(text(
             "Exposure, focus, white balance, lens and front/back camera can all change between frames. " +
-            "The look is applied once to the blended photo. RAW is not saved for multiple exposures" +
+            "Tip: lock exposure on the bright background (long-press) for clean silhouettes. " +
+            "The look is applied once to the blend. RAW is not saved for multiple exposures" +
             (if (keepOriginal) "; each source frame is kept in Originals." else "."), 11f, 140))
         dialog.setContentView(ScrollView(this).apply { addView(list) })
         dialog.show()

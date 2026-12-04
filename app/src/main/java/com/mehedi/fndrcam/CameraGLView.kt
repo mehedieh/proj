@@ -85,7 +85,11 @@ class CameraGLView @JvmOverloads constructor(
         val hasFront: Boolean
     )
 
-    data class Res(val label: String, val size: Size, val maxRes: Boolean)
+    /**
+     * @param slow a "high resolution" size: listed by the phone outside its normal sizes because it
+     *   can't stream at 20 fps. Fine for photos; the first size dropped if the phone refuses it.
+     */
+    data class Res(val label: String, val size: Size, val maxRes: Boolean, val slow: Boolean = false)
 
     data class ZoomInfo(val min: Float, val max: Float, val stops: List<Float>, val current: Float, val lensLabel: String)
 
@@ -187,7 +191,7 @@ class CameraGLView @JvmOverloads constructor(
      * The preview then shows that blend combined with the live image using the same mode, so the
      * next exposure can be lined up exactly as it will come out.
      */
-    fun setGhost(ghost: Bitmap?, mode: BlendMode, frames: Int) = queueEvent { renderer.setGhost(ghost, mode, frames) }
+    fun setGhost(ghost: Bitmap?, params: MeParams, frames: Int) = queueEvent { renderer.setGhost(ghost, params, frames) }
     fun setFlash(mode: Flash) = queueEvent { renderer.setFlash(mode) }
     fun setPeaking(on: Boolean) = queueEvent { renderer.peaking = on }
     fun setZebra(on: Boolean) = queueEvent { renderer.zebra = on }
@@ -249,6 +253,8 @@ class CameraGLView @JvmOverloads constructor(
         private var uGhostTex = 0
         private var uGhostP = 0
         private var uGhostRect = 0
+        private var uMeP = 0
+        private var ghostParams = MeParams()
         private var ghostTex = 0
         private var ghostBmp: Bitmap? = null
         private var ghostDirty = false
@@ -305,7 +311,13 @@ class CameraGLView @JvmOverloads constructor(
         private var sensorOrientation = 90
         private var activeArray: Rect? = null
 
-        private class Lens(val id: String, val equiv: Int, val zrLo: Float, val zrHi: Float, val ratioApi: Boolean) {
+        /**
+         * @param physicalOf for a lens that only exists inside a logical multi-camera (many phones
+         *   hide the telephoto this way): the logical id that is opened, streaming from [id].
+         */
+        private class Lens(val id: String, val equiv: Int, val zrLo: Float, val zrHi: Float, val ratioApi: Boolean,
+                           val physicalOf: String? = null) {
+            val openId: String get() = physicalOf ?: id
             var factor = 1f
             val label: String get() = if (equiv > 0) "${equiv}MM" else "MAIN"
         }
@@ -359,6 +371,15 @@ class CameraGLView @JvmOverloads constructor(
         // last values metered by the camera's own auto exposure / white balance
         @Volatile private var meterIso = 0
         @Volatile private var meterExp = 0L
+
+        // priority-mode exposure loop (ISO or shutter fixed, the other one solved by the app)
+        @Volatile private var resultIso = 0
+        @Volatile private var resultExp = 0L
+        private var pendingIso = 0
+        private var pendingExp = 0L
+        private var pendingFrame = -1L
+        private var landedFrame = -1L
+        private var aeHunting = false
         @Volatile private var awbTransform: ColorSpaceTransform? = null
         @Volatile private var lastMeterPost = 0L
 
@@ -379,9 +400,12 @@ class CameraGLView @JvmOverloads constructor(
         fun setAspect(shortSide: Int, longSide: Int) {
             aspectShort = shortSide; aspectLong = longSide; recomputeCrop()
         }
-        fun setEv(s: Int) { evSteps = s; applyRepeating() }
+        fun setEv(s: Int) { evSteps = s; resetPriorityLoop(); applyRepeating() }
+
+        private fun resetPriorityLoop() { pendingFrame = -1L; landedFrame = -1L; aeHunting = false }
 
         fun setIsoManual(iso: Int?) {
+            resetPriorityLoop()
             val wasManual = manualActive()
             isoManual = iso
             if (iso != null) curIso = clampIso(iso)
@@ -395,6 +419,7 @@ class CameraGLView @JvmOverloads constructor(
         }
 
         fun setShutterManual(ns: Long?) {
+            resetPriorityLoop()
             val wasManual = manualActive()
             shutterManual = ns
             if (ns != null) curExp = clampExp(ns, preview = false)
@@ -554,6 +579,7 @@ class CameraGLView @JvmOverloads constructor(
             uGhostTex = GLES20.glGetUniformLocation(program, "uGhostTex")
             uGhostP = GLES20.glGetUniformLocation(program, "uGhostP")
             uGhostRect = GLES20.glGetUniformLocation(program, "uGhostRect")
+            uMeP = GLES20.glGetUniformLocation(program, "uMeP")
 
             blurProgram = buildProgram(BLUR_VERT, BLUR_FRAG)
             bPos = GLES20.glGetAttribLocation(blurProgram, "aPosition")
@@ -626,10 +652,11 @@ class CameraGLView @JvmOverloads constructor(
             if (ratio > 1f) { scaleX = 1f / ratio; scaleY = 1f } else { scaleX = 1f; scaleY = ratio }
         }
 
-        fun setGhost(bmp: Bitmap?, mode: BlendMode, frames: Int) {
+        fun setGhost(bmp: Bitmap?, params: MeParams, frames: Int) {
             val old = ghostBmp
             ghostBmp = bmp
-            ghostMode = if (bmp == null) 0 else mode.code
+            ghostParams = params
+            ghostMode = if (bmp == null) 0 else params.mode.code
             ghostFrames = frames
             ghostDirty = true
             if (old != null && old !== bmp) old.recycle()
@@ -715,6 +742,9 @@ class CameraGLView @JvmOverloads constructor(
                 GLES20.glUniform4f(uGhostRect, (1f - sx) / 2f, (1f - sy) / 2f, sx, sy)
                 // the front preview is mirrored, the saved frames are not
                 GLES20.glUniform4f(uGhostP, ghostMode.toFloat(), ghostFrames.toFloat(), if (front) 1f else 0f, 0f)
+                val gp = ghostParams
+                // the ghost already holds the black & white base; the shader only needs the mask and strength
+                GLES20.glUniform4f(uMeP, gp.threshold, maxOf(gp.softness, 0.004f), if (gp.invert) 1f else 0f, gp.opacity)
             } else {
                 GLES20.glUniform4f(uGhostP, 0f, 0f, 0f, 0f)
             }
@@ -874,8 +904,9 @@ class CameraGLView @JvmOverloads constructor(
         private fun meter(lut: Int, mix: Float) {
             val n = meterSize
             GLES20.glViewport(0, 0, n, n)
-            // meter this exposure alone (as Canon does): the held frames must not pull auto exposure
-            drawQuad(lut, mix, effects = false, ghost = false)
+            // Meter the camera image itself: not the look (a contrasty LUT would make the exposure
+            // loop over-react) and not the held multiple-exposure frames (each exposure is metered alone).
+            drawQuad(0, 0f, effects = false, ghost = false)
             meterBuf.rewind()
             GLES20.glReadPixels(0, 0, n, n, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, meterBuf)
             meterBuf.rewind()
@@ -896,22 +927,56 @@ class CameraGLView @JvmOverloads constructor(
             val targetLin = MID_GREY_LIN
             val offsetEv = (ln(meanLin / targetLin) / ln(2.0)).toFloat()
 
-            if (manualActive() && (isoManual == null) != (shutterManual == null)) {
-                // priority mode: solve the auto parameter towards mid grey (+ EV compensation)
-                val wantLin = targetLin * 2.0.pow(evSteps * evStepSize)
-                var ratio = (wantLin / meanLin).coerceIn(0.25, 4.0)
-                ratio = ratio.pow(0.45) // damped: the camera answers a few frames later
-                if (abs(ln(ratio)) > 0.04) {
-                    if (shutterManual != null) {
-                        val nIso = clampIso((curIso * ratio).roundToInt())
-                        if (nIso != curIso) { curIso = nIso; applyRepeating() }
-                    } else {
-                        val nExp = clampExp((curExp * ratio).toLong(), preview = true)
-                        if (nExp != curExp) { curExp = nExp; applyRepeating() }
-                    }
-                }
-            }
+            if (manualActive() && (isoManual == null) != (shutterManual == null)) priorityStep(meanLin, targetLin)
             if (frameNo % 8L == 0L) onHistogram?.invoke(hist.copyOf(), offsetEv)
+        }
+
+        /**
+         * One step of the priority-mode exposure loop (ISO fixed → app picks the shutter, or the
+         * reverse), aiming at mid grey + EV compensation.
+         *
+         * The old loop nudged every 4th frame while the camera needs 3–8 frames to apply a change,
+         * and it metered the graded image (a contrasty look raises the loop gain), so it overshot
+         * and the picture pumped bright/dark. Now it:
+         *  - meters the ungraded camera image (see [meter]),
+         *  - waits until the camera reports the requested value and it has reached the screen (max ~1 s),
+         *  - only starts correcting beyond ¼ EV and stops inside 0.1 EV (hysteresis),
+         *  - corrects 75 % of the error per step.
+         */
+        private fun priorityStep(meanLin: Double, targetLin: Double) {
+            if (pendingFrame >= 0) {
+                if (landedFrame < 0) {
+                    val landed = if (shutterManual != null) pendingIso > 0 && abs(resultIso - pendingIso) <= pendingIso * 0.04
+                                 else pendingExp > 0 && abs(resultExp - pendingExp) <= pendingExp * 0.04
+                    if (landed) landedFrame = frameNo
+                }
+                // the camera reported the new value: give that frame time to reach the screen.
+                // HALs that report a slightly different value: stop waiting after ~1 s.
+                val ready = (landedFrame >= 0 && frameNo - landedFrame >= 6) || frameNo - pendingFrame >= 30
+                if (!ready) return
+                pendingFrame = -1L
+                landedFrame = -1L
+            }
+            val wantLin = targetLin * 2.0.pow(evSteps * evStepSize)
+            val err = ln(wantLin / meanLin)                 // natural log units: 0.17 ≈ ¼ EV
+            val e = abs(err)
+            if (!aeHunting && e < 0.17) return
+            if (aeHunting && e < 0.07) { aeHunting = false; return }
+            aeHunting = true
+            val ratio = kotlin.math.exp(err * 0.75).coerceIn(0.25, 4.0)
+            if (shutterManual != null) {
+                val nIso = clampIso((curIso * ratio).roundToInt())
+                if (nIso == curIso) { aeHunting = false; return }   // at the ISO limit: nothing to chase
+                curIso = nIso
+                pendingIso = nIso
+            } else {
+                val nExp = clampExp((curExp * ratio).toLong(), preview = true)
+                if (nExp == curExp) { aeHunting = false; return }   // at the shutter limit
+                curExp = nExp
+                pendingExp = nExp
+            }
+            pendingFrame = frameNo
+            applyRepeating()
         }
 
         override fun onFrameAvailable(st: SurfaceTexture?) { synchronized(this) { frameAvailable = true } }
@@ -981,6 +1046,29 @@ class CameraGLView @JvmOverloads constructor(
                 }
             }
 
+            // Lenses that exist only as physical cameras of a logical multi-camera (very common for
+            // the telephoto): reachable by streaming from that physical camera through the logical one.
+            for (c in cands.filter { it.listed }.toList()) {
+                try {
+                    val lch = manager.getCameraCharacteristics(c.lens.id)
+                    val lcaps = lch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: continue
+                    if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA !in lcaps) continue
+                    for (pid in lch.physicalCameraIds) {
+                        if (pid in listed) continue // apps can open it directly
+                        // a hidden id found by probing is better reached through its logical camera
+                        cands.removeAll { it.lens.id == pid && !it.listed }
+                        try {
+                            val pch = manager.getCameraCharacteristics(pid)
+                            if (!usable(pch)) continue
+                            val f = pch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+                            // a physical stream can't use the logical zoom: fixed 1× on that lens
+                            cands.add(Cand(Lens(pid, equiv35(pch, f), 1f, 1f, false, physicalOf = c.lens.id),
+                                pch.get(CameraCharacteristics.LENS_FACING) ?: c.facing, maxJpegArea(pch), false))
+                        } catch (e: Throwable) { /* this physical camera isn't described: skip */ }
+                    }
+                } catch (e: Throwable) { }
+            }
+
             val backC = cands.filter { it.facing == CameraCharacteristics.LENS_FACING_BACK }
             val frontC = cands.filter { it.facing == CameraCharacteristics.LENS_FACING_FRONT }
             // 2MP macro / depth helpers make poor "lenses"; keep them only if nothing else exists
@@ -1011,7 +1099,9 @@ class CameraGLView @JvmOverloads constructor(
             // A probed (unlisted) lens is only worth it when no listed camera can zoom to it:
             // on Pixels the hidden physical lenses can't be opened directly but the logical
             // camera reaches them through its zoom ratio anyway.
-            val probed = cands.filter { !it.listed }.map { it.lens.id }.toSet()
+            // physical-stream lenses are kept: a logical camera's digital zoom range says nothing about
+            // whether it really switches to that lens (many phones just crop the main sensor)
+            val probed = cands.filter { !it.listed && it.lens.physicalOf == null }.map { it.lens.id }.toSet()
             val listedBack = backLenses.filter { it.id !in probed }
             val redundant = backLenses.filter { l ->
                 l.id in probed && listedBack.any { o -> l.factor >= o.factor * o.zrLo * 0.97f && l.factor <= o.factor * o.zrHi * 1.03f }
@@ -1046,6 +1136,7 @@ class CameraGLView @JvmOverloads constructor(
             if (!wasFront && id == mainId) return
             ls.removeAll { it.id == id }
             recomputeFactors()
+            configLevel = 0
             pendingRatio = 1f
             onCameraError?.invoke("That lens isn't available to apps on this phone")
             openLens(if (wasFront) 0 else defaultBack, keepRes = false)
@@ -1066,7 +1157,14 @@ class CameraGLView @JvmOverloads constructor(
         private fun buildResOptions(ch: CameraCharacteristics): List<Res> {
             val out = mutableListOf<Res>()
             val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            val jpeg = map?.getOutputSizes(ImageFormat.JPEG)?.toList() ?: emptyList()
+            val normal = map?.getOutputSizes(ImageFormat.JPEG)?.toList() ?: emptyList()
+            // Many phones (budget MediaTek / Unisoc, some Samsung A and Xiaomi models) list their real
+            // photo sizes only as "high resolution" sizes; reading just the normal list capped the
+            // app at a few megapixels on them.
+            val high = try { map?.getHighResolutionOutputSizes(ImageFormat.JPEG)?.toList() } catch (e: Exception) { null } ?: emptyList()
+            val slowSet = high.filter { h -> normal.none { it.width == h.width && it.height == h.height } }
+                .map { "${it.width}x${it.height}" }.toSet()
+            val jpeg = (normal + high).distinctBy { "${it.width}x${it.height}" }
             val biggest = jpeg.maxByOrNull { area(it) }
             if (biggest != null) {
                 val aspect = biggest.width.toDouble() / biggest.height
@@ -1077,17 +1175,20 @@ class CameraGLView @JvmOverloads constructor(
                     if (area(s) < 2_000_000L) continue
                     if (out.any { abs(area(it.size) - area(s)) * 20 < area(it.size) }) continue
                     val label = mpLabel(s)
-                    if (seen.add(label)) out.add(Res(label, s, false))
+                    if (seen.add(label)) out.add(Res(label, s, false, slow = "${s.width}x${s.height}" in slowSet))
                     if (out.size >= 3) break
                 }
-                if (out.isEmpty()) out.add(Res(mpLabel(biggest), biggest, false))
+                if (out.isEmpty()) out.add(Res(mpLabel(biggest), biggest, false, slow = "${biggest.width}x${biggest.height}" in slowSet))
+                // keep a normal-speed size in the list, so there is always one the phone guarantees
+                if (out.all { it.slow }) normal.filter { area(it) >= 2_000_000L }.maxByOrNull { area(it) }
+                    ?.let { out.add(Res(mpLabel(it), it, false)) }
             }
             if (Build.VERSION.SDK_INT >= 31) {
                 val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
                 if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR in caps) {
                     val maxMap = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
                     val big = maxMap?.getOutputSizes(ImageFormat.JPEG)?.maxByOrNull { area(it) }
-                    if (big != null && (biggest == null || area(big) > area(biggest) * 3 / 2)) {
+                    if (big != null && (biggest == null || area(big) > area(biggest) * 5 / 4)) {
                         out.add(Res(mpLabel(big), big, true))
                     }
                 }
@@ -1096,8 +1197,9 @@ class CameraGLView @JvmOverloads constructor(
         }
 
         /** Largest normal-mode size that fits in memory; see [QualityPolicy.defaultResIndex]. */
-        private fun defaultResIndex(list: List<Res>): Int =
-            QualityPolicy.defaultResIndex(list.map { area(it.size) }, list.map { it.maxRes }, Runtime.getRuntime().maxMemory())
+        private fun defaultResIndex(list: List<Res>, allowSlow: Boolean = configLevel == 0): Int =
+            QualityPolicy.defaultResIndex(list.map { area(it.size) }, list.map { it.maxRes || (it.slow && !allowSlow) },
+                Runtime.getRuntime().maxMemory())
 
         private fun choosePreview(sizes: Array<Size>, aspect: Double): Size {
             // safe mode: 1280 preview is a guaranteed stream combination with a JPEG on every phone
@@ -1140,8 +1242,11 @@ class CameraGLView @JvmOverloads constructor(
                 awbModes = ch.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: IntArray(0)
                 wbManualOk = CameraMetadata.CONTROL_AWB_MODE_OFF in awbModes &&
                     CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING in caps
-                maxAfRegions = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
-                maxAeRegions = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+                // Regions in a request are in the logical camera's coordinates, not the physical
+                // lens's: on a physical-stream lens tap-to-focus would land in the wrong place, so
+                // it uses whole-frame AF / AE there.
+                maxAfRegions = if (lens.physicalOf != null) 0 else ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+                maxAeRegions = if (lens.physicalOf != null) 0 else ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
                 flashAvailable = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
                 if (!flashAvailable) flash = Flash.OFF
                 minFocus = ch.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
@@ -1225,7 +1330,7 @@ class CameraGLView @JvmOverloads constructor(
                 if (context.checkSelfPermission(android.Manifest.permission.CAMERA)
                     != PackageManager.PERMISSION_GRANTED) return
 
-                manager.openCamera(id, object : CameraDevice.StateCallback() {
+                manager.openCamera(lens.openId, object : CameraDevice.StateCallback() {
                     override fun onOpened(device: CameraDevice) {
                         cameraDevice = device
                         openRetries = 0
@@ -1277,15 +1382,17 @@ class CameraGLView @JvmOverloads constructor(
             try {
                 val surface = Surface(st)
                 previewSurface = surface
-                val outs = mutableListOf(OutputConfiguration(surface))
+                val physical = curLens()?.takeIf { it.physicalOf != null }?.id
+                fun cfgOf(sf: Surface) = OutputConfiguration(sf).also { if (physical != null) it.setPhysicalCameraId(physical) }
+                val outs = mutableListOf(cfgOf(surface))
                 jpegReader?.let { rd ->
-                    val oc = OutputConfiguration(rd.surface)
+                    val oc = cfgOf(rd.surface)
                     if (maxRes && Build.VERSION.SDK_INT >= 31) {
                         oc.addSensorPixelModeUsed(CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
                     }
                     outs.add(oc)
                 }
-                rawReader?.let { outs.add(OutputConfiguration(it.surface)) }
+                rawReader?.let { outs.add(cfgOf(it.surface)) }
 
                 val exec = Executor { r -> bgHandler?.post(r) }
                 val cfg = SessionConfiguration(
@@ -1311,11 +1418,14 @@ class CameraGLView @JvmOverloads constructor(
                                 0 -> {
                                     configLevel = 1
                                     rawWanted = false
-                                    resIndex = defaultResIndex(resOptions)
+                                    resIndex = defaultResIndex(resOptions, allowSlow = false)
                                     onCameraError?.invoke("That mode isn't supported on this lens, switched back")
                                     bgHandler?.post { openLens(lensIndex, keepRes = true) }
                                 }
                                 1 -> {
+                                    // a lens reached through its logical camera that still won't stream: drop it
+                                    val cl = curLens()
+                                    if (cl?.physicalOf != null) { bgHandler?.post { dropLens(cl.id) }; return }
                                     configLevel = 2
                                     bgHandler?.post { openLens(lensIndex, keepRes = false) }
                                 }
@@ -1509,6 +1619,8 @@ class CameraGLView @JvmOverloads constructor(
             override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, r: TotalCaptureResult) {
                 val iso = r.get(CaptureResult.SENSOR_SENSITIVITY)
                 val exp = r.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                if (iso != null) resultIso = iso
+                if (exp != null) resultExp = exp
                 if (!manualActive()) {
                     if (iso != null) meterIso = iso
                     if (exp != null) meterExp = exp
@@ -1966,6 +2078,7 @@ class CameraGLView @JvmOverloads constructor(
                 uniform sampler2D uGhostTex;
                 uniform vec4 uGhostP;     // mode (0 = off), frames already shot, mirror, -
                 uniform vec4 uGhostRect;  // crop of the ghost: offset xy, size zw
+                uniform vec4 uMeP;        // silhouette threshold, edge softness, invert, strength
                 varying vec2 vUv;
                 vec3 screen(vec3 a, vec3 b) { return vec3(1.0) - (vec3(1.0) - a) * (vec3(1.0) - b); }
                 vec3 applyLut(vec3 color) {
@@ -1988,12 +2101,19 @@ class CameraGLView @JvmOverloads constructor(
                 }
                 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
                 // multiple exposure: same formulas as ExposureBlend.kt (gamma 2.2 light maths)
-                vec3 meBlend(vec3 live, vec3 g, float mode, float k) {
+                vec3 meMode(vec3 live, vec3 g, float mode, float k) {
                     if (mode < 1.5) return pow(min(pow(live, vec3(2.2)) + pow(g, vec3(2.2)), vec3(1.0)), vec3(1.0 / 2.2));
                     if (mode < 2.5) return pow((pow(g, vec3(2.2)) * k + pow(live, vec3(2.2))) / (k + 1.0), vec3(1.0 / 2.2));
                     if (mode < 3.5) return luma(live) > luma(g) ? live : g;
                     if (mode < 4.5) return luma(live) < luma(g) ? live : g;
-                    return vec3(1.0) - (vec3(1.0) - live) * (vec3(1.0) - g);
+                    if (mode < 5.5) return vec3(1.0) - (vec3(1.0) - live) * (vec3(1.0) - g);
+                    // silhouette: the held frame's dark shapes (or bright, inverted) take the live image
+                    float m = smoothstep(uMeP.x - uMeP.y * 0.5, uMeP.x + uMeP.y * 0.5, luma(g));
+                    if (uMeP.z < 0.5) m = 1.0 - m;
+                    return mix(g, live, m);
+                }
+                vec3 meBlend(vec3 live, vec3 g, float mode, float k) {
+                    return mix(g, meMode(live, g, mode, k), uMeP.w);
                 }
                 void main() {
                     vec3 col = texture2D(uCameraTex, vTexCoord).rgb;

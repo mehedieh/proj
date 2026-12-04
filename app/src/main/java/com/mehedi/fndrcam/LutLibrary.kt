@@ -168,6 +168,9 @@ object LutLibrary {
      */
     fun importCube(ctx: Context, uri: Uri): Look {
         val displayName = queryName(ctx, uri)
+        if (displayName != null && !displayName.lowercase(Locale.US).endsWith(".cube") && '.' in displayName) {
+            throw ImportException("$displayName isn't a .cube file")
+        }
         val stream = ctx.contentResolver.openInputStream(uri) ?: throw ImportException("Could not open the file")
         val cube = try {
             stream.use { com.mehedi.fndrcam.editor.CubeParser.parse(it) }
@@ -177,16 +180,23 @@ object LutLibrary {
             throw ImportException("This LUT is too large for the memory available")
         }
 
-        val title = (cube.title ?: displayName?.substringBeforeLast('.') ?: "CUSTOM")
-        val clean = title.uppercase(Locale.US)
+        // The file name first: it's what the user picked and sees. TITLE lines are often generic
+        // ("Neutral-512", "lutCreatorJs_25") and identical across a whole pack.
+        fun cleanName(t: String) = t.uppercase(Locale.US)
             .replace(Regex("[^A-Z0-9 ]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
             .take(24)
-            .ifEmpty { "CUSTOM" }
+        val fromFile = displayName?.substringBeforeLast('.')?.let { cleanName(it) }?.takeIf { it.length >= 2 }
+        val base = fromFile ?: cube.title?.let { cleanName(it) }?.ifEmpty { null } ?: "CUSTOM"
+        // never two looks with the same name (bulk imports of a pack)
+        val taken = all(ctx).map { it.name }.toSet()
+        var clean = base
+        var n = 2
+        while (clean in taken) clean = "${base.take(21)} ${n++}"
 
         val bmp = toLutBitmap(cube)
-        val file = File(dir(ctx), "${System.currentTimeMillis()}_${clean.replace(' ', '_')}.png")
+        val file = File(dir(ctx), "${System.currentTimeMillis()}${(System.nanoTime() % 1000).toString().padStart(3, '0')}_${clean.replace(' ', '_')}.png")
         try {
             FileOutputStream(file).use { out ->
                 if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) throw ImportException("Could not save the LUT")
@@ -207,7 +217,7 @@ object LutLibrary {
         return lookForFile(file)
     }
 
-    private fun queryName(ctx: Context, uri: Uri): String? = try {
+    fun queryName(ctx: Context, uri: Uri): String? = try {
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }

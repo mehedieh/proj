@@ -38,17 +38,28 @@ class LooksPanel(private val a: EditorActivity) {
     private var thumbBase: Bitmap? = null
     private var root: LinearLayout? = null
 
-    private val importCube = a.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) a.io.execute {
-            try {
-                val look = LutLibrary.importCube(a, uri)
-                a.looks = LutLibrary.all(a)
-                a.runOnUiThread {
-                    a.toast("Imported ${look.name}")
-                    a.replaceState(a.state.copy(lookId = look.id), "Look: ${look.name}")
+    /** Several .cube files can be picked at once; the last one imported is applied. */
+    private val importCube = a.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) a.io.execute {
+            var last: com.mehedi.fndrcam.Look? = null
+            var added = 0
+            val failed = ArrayList<String>()
+            for (uri in uris) {
+                try {
+                    last = LutLibrary.importCube(a, uri); added++
+                } catch (e: Throwable) {
+                    failed.add(LutLibrary.queryName(a, uri) ?: "a file")
                 }
-            } catch (e: Exception) {
-                a.runOnUiThread { a.toast(e.message ?: "That .cube file couldn't be read") }
+            }
+            a.looks = LutLibrary.all(a)
+            val look = last
+            a.runOnUiThread {
+                if (look != null) a.replaceState(a.state.copy(lookId = look.id), "Look: ${look.name}")
+                a.toast(when {
+                    failed.isEmpty() -> if (added == 1 && look != null) "Imported ${look.name}" else "Imported $added LUTs"
+                    added == 0 -> "Couldn't read " + failed.take(3).joinToString(", ")
+                    else -> "Imported $added, couldn't read " + failed.take(3).joinToString(", ")
+                })
             }
         }
     }

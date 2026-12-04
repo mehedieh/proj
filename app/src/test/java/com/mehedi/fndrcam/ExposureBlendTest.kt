@@ -84,4 +84,71 @@ class ExposureBlendTest {
             assertEquals(p.toList(), out.toList())
         }
     }
+
+    // ---------- silhouette, B&W base, strength ----------
+    private fun me(p: MeParams, vararg frames: Int): Int {
+        val out = IntArray(1)
+        ExposureBlend.blend(p, frames.map { intArrayOf(it) }, 1, out)
+        return out[0]
+    }
+
+    @Test fun silhouetteFillsDarkShapesOnly() {
+        val p = MeParams(BlendMode.MASK, threshold = 0.35f, softness = 0.12f)
+        val fill = px(30, 200, 60)
+        assertEquals(fill, me(p, px(15, 15, 15), fill))                   // dark shape: all fill
+        assertEquals(px(240, 230, 220), me(p, px(240, 230, 220), fill))   // bright background: untouched
+        val edge = me(p, px(89, 89, 89), fill)                             // right at the threshold: half way
+        assertTrue(ch(edge, 8) in 130..160)
+    }
+
+    @Test fun invertFillsTheBrightAreas() {
+        val p = MeParams(BlendMode.MASK, threshold = 0.5f, softness = 0.1f, invert = true)
+        val fill = px(20, 40, 200)
+        assertEquals(fill, me(p, px(250, 250, 250), fill))
+        assertEquals(px(10, 10, 10), me(p, px(10, 10, 10), fill))
+    }
+
+    @Test fun hardEdgeIsACleanCut() {
+        val p = MeParams(BlendMode.MASK, threshold = 0.5f, softness = 0f)
+        val fill = px(255, 0, 0)
+        assertEquals(fill, me(p, px(120, 120, 120), fill))
+        assertEquals(px(135, 135, 135), me(p, px(135, 135, 135), fill))
+    }
+
+    @Test fun blackAndWhiteBaseKeepsTheFillInColour() {
+        val p = MeParams(BlendMode.MASK, monoBase = true)
+        val bg = me(p, px(250, 200, 120), px(0, 255, 0))
+        assertEquals(ch(bg, 16), ch(bg, 8)); assertEquals(ch(bg, 8), ch(bg, 0))   // background grey
+        assertEquals(px(0, 255, 0), me(p, px(10, 5, 0), px(0, 255, 0)))          // shape in colour
+        val single = me(MeParams(BlendMode.BRIGHT, monoBase = true), px(200, 40, 40))
+        assertEquals(ch(single, 16), ch(single, 0))                                // one frame: grey preview
+    }
+
+    @Test fun strengthMixesTowardsTheBase() {
+        val base = px(100, 100, 100)
+        val other = px(250, 250, 250)
+        assertEquals(base, me(MeParams(BlendMode.BRIGHT, opacity = 0f), base, other))
+        assertEquals(other, me(MeParams(BlendMode.BRIGHT, opacity = 1f), base, other))
+        val half = me(MeParams(BlendMode.BRIGHT, opacity = 0.5f), base, other)
+        assertTrue(ch(half, 0) in 172..178)
+        val maskHalf = me(MeParams(BlendMode.MASK, opacity = 0.5f), px(0, 0, 0), px(200, 200, 200))
+        assertTrue(ch(maskHalf, 0) in 97..103)
+    }
+
+    @Test fun defaultParamsMatchThePlainModes() {
+        val f = listOf(px(10, 200, 90), px(240, 30, 60), px(120, 120, 5))
+        for (mode in listOf(BlendMode.ADDITIVE, BlendMode.AVERAGE, BlendMode.BRIGHT, BlendMode.DARK, BlendMode.SCREEN)) {
+            val a = IntArray(1); val b = IntArray(1)
+            ExposureBlend.blend(mode, f.map { intArrayOf(it) }, 1, a)
+            ExposureBlend.blend(MeParams(mode), f.map { intArrayOf(it) }, 1, b)
+            assertEquals(a[0], b[0])
+        }
+    }
+
+    @Test fun placementIdentity() {
+        assertTrue(FillTransform().identity)
+        assertTrue(!FillTransform(scale = 1.2f).identity)
+        assertTrue(!FillTransform(mirror = true).identity)
+        assertTrue(!FillTransform(dx = 0.1f).identity)
+    }
 }

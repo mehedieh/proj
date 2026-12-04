@@ -101,7 +101,7 @@ object PhotoProcessor {
         lut: LutTable?, fx: FxParams = FxParams(),
         /** Further exposures, already aligned to [jpeg] (same size and rotation): multiple exposure. */
         extra: List<ByteArray> = emptyList(),
-        blend: BlendMode = BlendMode.AVERAGE
+        me: MeParams = MeParams()
     ): Bitmap {
         val strength = fx.intensity
         @Suppress("DEPRECATION")
@@ -158,7 +158,7 @@ object PhotoProcessor {
                         eb.recycle()
                         layers.add(ep)
                     }
-                    ExposureBlend.blend(blend, layers, mp.size, mp)
+                    ExposureBlend.blend(me, layers, mp.size, mp)
                 }
                 lut?.apply(mp, mp.size, strength)
                 Effects.buildBlurMap(mp, mw, mh)
@@ -185,7 +185,7 @@ object PhotoProcessor {
                         rr.getPixels(layerBufs[i], 0, cw, 0, 0, cw, h)
                         rr.recycle()
                     }
-                    ExposureBlend.blend(blend, layers, n, px)
+                    ExposureBlend.blend(me, layers, n, px)
                 }
                 lut?.apply(px, n, strength)
                 Effects.apply(px, cw, h, y0, cw, ch, map, fx, seedX, seedY)
