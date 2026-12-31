@@ -240,7 +240,7 @@ class GalleryActivity : AppCompatActivity() {
             val key = uri.toString()
             holder.img.tag = key
             holder.badge.visibility = if (entry.badge != null) View.VISIBLE else View.GONE
-            holder.badge.text = entry.badge ?: 
+            holder.badge.text = entry.badge ?: ""
             holder.play.visibility = if (entry.isVideo) View.VISIBLE else View.GONE
             holder.duration.visibility = if (entry.isVideo) View.VISIBLE else View.GONE
             if (entry.isVideo) holder.duration.text = formatDuration(entry.durationMs)
