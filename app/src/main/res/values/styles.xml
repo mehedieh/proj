@@ -1,34 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Matte monochromatic styles. Type: Inter with SF treatment (SF Pro cannot
-     be bundled in an Android APK): tight -0.01em tracking on labels/values,
-     wide tracking only on small-caps section labels, Semibold labels /
-     Medium values / Regular secondary, tabular figures on readouts,
-     includeFontPadding=false so text centres optically in keys. -->
+<!-- Strict matte monochromatic styles: solid charcoal, thin borders, white active,
+     muted grey secondary, compact sans, circular + pill buttons. -->
 <resources>
     <style name="ScreenTitle">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">#FFF2F2F2</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:letterSpacing">0.1</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
-        <item name="android:includeFontPadding">false</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.15</item>
+        <item name="android:fontFamily">@font/inter_medium</item>
         <item name="android:maxLines">1</item>
-        <item name="android:ellipsize">end</item>
     </style>
     <style name="BackAction">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">48dp</item>
-        <item name="android:gravity">center_vertical</item>
         <item name="android:textColor">#FFF2F2F2</item>
         <item name="android:textSize">13sp</item>
-        <item name="android:letterSpacing">-0.01</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
-        <item name="android:includeFontPadding">false</item>
-        <item name="android:maxLines">1</item>
+        <item name="android:fontFamily">@font/inter_medium</item>
         <item name="android:paddingHorizontal">16dp</item>
-        <item name="android:paddingVertical">14dp</item>
+        <item name="android:paddingVertical">16dp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
         <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
@@ -36,7 +26,7 @@
     <style name="Separator">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">1dp</item>
-        <item name="android:background">#FF262626</item>
+        <item name="android:background">#FF242424</item>
     </style>
     <style name="Cell">
         <item name="android:layout_width">0dp</item>
@@ -44,7 +34,7 @@
         <item name="android:layout_weight">1</item>
         <item name="android:orientation">vertical</item>
         <item name="android:gravity">center</item>
-        <item name="android:layout_marginHorizontal">4dp</item>
+        <item name="android:layout_marginHorizontal">3dp</item>
         <item name="android:paddingVertical">8dp</item>
         <item name="android:background">@drawable/badge</item>
         <item name="android:clickable">true</item>
@@ -55,38 +45,26 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">#FF9A9A9A</item>
         <item name="android:textSize">9sp</item>
-        <item name="android:letterSpacing">0.08</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
-        <item name="android:includeFontPadding">false</item>
-        <item name="android:maxLines">1</item>
+        <item name="android:letterSpacing">0.1</item>
+        <item name="android:fontFamily">@font/inter</item>
     </style>
     <style name="CellValue">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">#FFF2F2F2</item>
         <item name="android:textSize">14sp</item>
-        <item name="android:letterSpacing">-0.01</item>
-        <item name="android:fontFamily">@font/inter_medium</item>
-        <item name="android:fontFeatureSettings">tnum</item>
-        <item name="android:includeFontPadding">false</item>
-        <item name="android:maxLines">1</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:layout_marginTop">2dp</item>
     </style>
     <style name="AspectChip">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">40dp</item>
-        <item name="android:gravity">center</item>
         <item name="android:textColor">#FFF2F2F2</item>
         <item name="android:textSize">12sp</item>
-        <item name="android:letterSpacing">-0.01</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
-        <item name="android:includeFontPadding">false</item>
-        <item name="android:maxLines">1</item>
+        <item name="android:fontFamily">@font/inter_medium</item>
         <item name="android:background">@drawable/chip_bg</item>
-        <item name="android:drawablePadding">6dp</item>
-        <item name="android:paddingHorizontal">16dp</item>
-        <item name="android:paddingVertical">10dp</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:paddingVertical">8dp</item>
         <item name="android:layout_marginHorizontal">4dp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
@@ -94,42 +72,33 @@
     <style name="Chip">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">36dp</item>
-        <item name="android:gravity">center</item>
         <item name="android:textColor">#FFF2F2F2</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:letterSpacing">0</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
-        <item name="android:includeFontPadding">false</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:letterSpacing">0.05</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:background">@drawable/badge</item>
-        <item name="android:paddingHorizontal">12dp</item>
-        <item name="android:paddingVertical">8dp</item>
-        <item name="android:layout_marginHorizontal">4dp</item>
+        <item name="android:paddingHorizontal">8dp</item>
+        <item name="android:paddingVertical">5dp</item>
+        <item name="android:layout_marginHorizontal">3dp</item>
         <item name="android:maxLines">1</item>
-        <item name="android:ellipsize">end</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
     <style name="ViewerAction">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">48dp</item>
-        <item name="android:gravity">center_vertical</item>
         <item name="android:textColor">#FFF2F2F2</item>
         <item name="android:textSize">13sp</item>
-        <item name="android:letterSpacing">-0.01</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
-        <item name="android:includeFontPadding">false</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:paddingHorizontal">12dp</item>
-        <item name="android:paddingVertical">14dp</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:paddingHorizontal">10dp</item>
+        <item name="android:paddingVertical">16dp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
     <!-- matte circular button -->
     <style name="RoundBtn">
-        <item name="android:layout_width">48dp</item>
-        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
         <item name="android:background">@drawable/circle_btn</item>
         <item name="android:scaleType">center</item>
         <item name="android:clickable">true</item>
@@ -140,28 +109,24 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">#FFF2F2F2</item>
         <item name="android:textSize">12sp</item>
-        <item name="android:letterSpacing">-0.01</item>
-        <item name="android:fontFamily">@font/inter_medium</item>
-        <item name="android:includeFontPadding">false</item>
+        <item name="android:letterSpacing">0.1</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:maxLines">1</item>
-        <item name="android:ellipsize">end</item>
     </style>
     <style name="SegText" parent="CondText">
-        <item name="android:layout_height">36dp</item>
+        <item name="android:layout_height">30dp</item>
         <item name="android:minWidth">64dp</item>
         <item name="android:gravity">center</item>
-        <item name="android:paddingHorizontal">16dp</item>
-        <item name="android:textSize">12sp</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:textSize">11sp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
     <style name="ChipText" parent="CondText">
-        <item name="android:layout_height">32dp</item>
+        <item name="android:layout_height">24dp</item>
         <item name="android:gravity">center</item>
-        <item name="android:paddingHorizontal">12dp</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="android:paddingHorizontal">10dp</item>
+        <item name="android:textSize">10sp</item>
         <item name="android:background">@drawable/chip_bg</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
@@ -180,22 +145,19 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:fontFamily">@font/inter</item>
         <item name="android:textColor">#FFF2F2F2</item>
-        <item name="android:letterSpacing">-0.01</item>
-        <item name="android:fontFeatureSettings">tnum</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
     </style>
     <style name="MonoLabel" parent="Mono">
-        <item name="android:textSize">9sp</item>
+        <item name="android:textSize">9.5sp</item>
         <item name="android:letterSpacing">0.08</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
         <item name="android:textColor">#FF9A9A9A</item>
     </style>
     <style name="MonoValue" parent="Mono">
-        <item name="android:textSize">14sp</item>
+        <item name="android:textSize">13.5sp</item>
         <item name="android:textColor">#FFF2F2F2</item>
         <item name="android:fontFamily">@font/inter_medium</item>
-        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:layout_marginTop">4dp</item>
     </style>
     <style name="DeckCell">
         <item name="android:layout_width">0dp</item>
@@ -216,8 +178,8 @@
         <item name="android:focusable">true</item>
     </style>
     <style name="DeckIcon">
-        <item name="android:layout_width">48dp</item>
-        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_width">46dp</item>
+        <item name="android:layout_height">46dp</item>
         <item name="android:scaleType">center</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
@@ -226,21 +188,18 @@
     <!-- pill action button (viewer, bin, gallery) -->
     <style name="PillAction">
         <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_height">46dp</item>
         <item name="android:layout_weight">1</item>
         <item name="android:layout_marginHorizontal">4dp</item>
         <item name="android:gravity">center</item>
-        <item name="android:paddingHorizontal">12dp</item>
+        <item name="android:paddingHorizontal">10dp</item>
         <item name="android:background">@drawable/pill_btn</item>
         <item name="android:drawablePadding">6dp</item>
         <item name="android:drawableTint">#FFF2F2F2</item>
         <item name="android:textColor">#FFF2F2F2</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:letterSpacing">-0.01</item>
-        <item name="android:fontFamily">@font/inter_semibold</item>
-        <item name="android:includeFontPadding">false</item>
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:fontFamily">@font/inter_medium</item>
         <item name="android:maxLines">1</item>
-        <item name="android:ellipsize">end</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
@@ -252,7 +211,7 @@
     </style>
     <style name="PillSmall" parent="PillAction">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_height">38dp</item>
         <item name="android:layout_weight">0</item>
         <item name="android:paddingHorizontal">14dp</item>
     </style>
@@ -260,17 +219,15 @@
     <style name="ExpLine">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:textColor">#FFF2F2F2</item>
-        <item name="android:textSize">12sp</item>
-        <item name="android:letterSpacing">-0.01</item>
-        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:textSize">11.5sp</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
     </style>
     <style name="ExpLineDim" parent="ExpLine">
         <item name="android:fontFamily">@font/inter</item>
         <item name="android:textColor">#FF9A9A9A</item>
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">10.5sp</item>
     </style>
 </resources>
