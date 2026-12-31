@@ -108,8 +108,8 @@ class OverlayView @JvmOverloads constructor(
 
     private fun computeFrame() {
         if (width == 0 || height == 0) return
-        // Identical to GL: largest true-aspect frame centred in the
-        // whole display; outside it is full-screen preview fill.
+        // Largest true-aspect frame centred in the whole display, drawn
+        // as a guide over the single full-screen preview pass.
         val (w, h) = PreviewFrame.frameSize(
             width.toFloat(), height.toFloat(), aspectShort, aspectLong)
         val l = (width - w) / 2f

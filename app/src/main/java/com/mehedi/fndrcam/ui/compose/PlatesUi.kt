@@ -88,7 +88,7 @@ fun ReadoutTriplet(state: CameraUiState, actions: CameraActions, modifier: Modif
     val ev = state.ev.removeSuffix(" EV").trim()
     // Reference: readout inside ONE leather pill, vertical dividers,
     // value over muted label, centred per cell.
-    MatteSurface(modifier.height(if (compact) 44.dp else 52.dp),
+    MatteSurface(modifier.height(if (compact) 48.dp else 52.dp),
         RoundedCornerShape(999.dp), contentDescription = "Exposure readout") {
         Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             ReadoutCell(state.shutter, "SS", compact, Modifier.weight(1f)) { actions.onParam(ReadoutParam.SHUTTER) }
@@ -108,8 +108,8 @@ private fun ReadoutCell(value: String, label: String, compact: Boolean,
         .semantics { contentDescription = "$label $value" }
         .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = CamTokens.Ink, fontSize = if (compact) 13.sp else 16.sp,
-            lineHeight = if (compact) 15.sp else 18.sp,
+        Text(value, color = CamTokens.Ink, fontSize = if (compact) 14.5.sp else 16.sp,
+            lineHeight = if (compact) 17.sp else 18.sp,
             fontWeight = FontWeight.SemiBold, maxLines = 1,
             style = androidx.compose.ui.text.TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR))
         Text(label, color = CamTokens.Muted, fontSize = 8.5.sp, lineHeight = 10.sp,

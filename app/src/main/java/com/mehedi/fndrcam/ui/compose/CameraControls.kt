@@ -123,6 +123,18 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             val bottomInset = with(density) {
                 WindowInsets.navigationBars.getBottom(density).toDp()
             }
+            // Side safe insets: in immersive full screen the window extends
+            // under the display cutout / curved edges, so the top bar must
+            // add the cutout/system-bar side insets to its own 16dp margin
+            // or the gear/expand circles are cut at the screen edge.
+            val leftInset = with(density) {
+                maxOf(WindowInsets.displayCutout.getLeft(density),
+                    WindowInsets.systemBars.getLeft(density)).toDp()
+            }
+            val rightInset = with(density) {
+                maxOf(WindowInsets.displayCutout.getRight(density),
+                    WindowInsets.systemBars.getRight(density)).toDp()
+            }
             // Deck height on every plate/mode: at least the exact content
             // height (PreviewFrame.DECK_CONTENT_DP) plus the gesture inset,
             // so the SS/EV pills at the deck's top edge can never be
@@ -137,8 +149,11 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             var measuredDeckHeight by remember { mutableStateOf<Dp?>(null) }
             val effectiveDeckHeight = measuredDeckHeight ?: deckHeight
             Box(Modifier.fillMaxSize()) {
-              Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-                Spacer(Modifier.height(topInset))
+              Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .padding(start = leftInset, end = rightInset)) {
+                // At least 4dp so the pills' 8dp shadow is never clipped
+                // by the top edge when the hidden bars report no inset.
+                Spacer(Modifier.height(maxOf(topInset, 4.dp)))
                 AnimatedVisibility(!state.clean, enter = fadeIn(), exit = fadeOut()) {
                     CameraTopBar(
                         flashMode = state.flashMode, flashEnabled = state.flashEnabled,
@@ -172,10 +187,10 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                         measuredDeckHeight = with(density) { it.height.toDp() }
                     }
                     .background(Color(0xFF060606))
-                    .padding(horizontal = 16.dp)
+                    .padding(start = 16.dp + leftInset, end = 16.dp + rightInset)
                     .padding(bottom = bottomInset)) {
                     if (!state.clean) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         if (state.slider != null) {
                             SliderPanel(state.slider, actions.onSliderFraction,
                                 actions.onSliderReset, actions.onSliderDone,
@@ -187,20 +202,20 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                                 state.ev, state.aperture, state.manualSupported,
                                 actions.onParam)
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         // FVL circle + WB AUTO pill | SS EV ISO readout
-                        Row(Modifier.fillMaxWidth().height(52.dp),
+                        Row(Modifier.fillMaxWidth().height(50.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             // Reference oval triple-circles button (film looks)
-                            MatteSurface(Modifier.size(width = 64.dp, height = 52.dp),
+                            MatteSurface(Modifier.size(width = 62.dp, height = 50.dp),
                                 RoundedCornerShape(999.dp),
                                 onClick = actions.onLook, onLongClick = actions.onLookLong,
                                 contentDescription = "Film looks ${state.lookName}") {
-                                Icon(CamIcons.TripleCircles, null, Modifier.size(26.dp),
+                                Icon(CamIcons.TripleCircles, null, Modifier.size(24.dp),
                                     tint = CamTokens.Ink)
                             }
                             Spacer(Modifier.width(10.dp))
-                            MatteSurface(Modifier.height(52.dp), RoundedCornerShape(999.dp),
+                            MatteSurface(Modifier.height(50.dp), RoundedCornerShape(999.dp),
                                 enabled = state.wbSupported,
                                 onClick = { actions.onParam(ReadoutParam.KELVIN) },
                                 contentDescription = "White balance ${state.kelvin}") {
@@ -216,15 +231,15 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                                 }
                             }
                             Spacer(Modifier.width(10.dp))
-                            ReadoutTriplet(state, actions, Modifier.weight(1f))
+                            ReadoutTriplet(state, actions, Modifier.weight(1f), compact = true)
                         }
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(12.dp))
                         // FVL + timer | white shutter (red centre recording) | flip
-                        Box(Modifier.fillMaxWidth().height(84.dp)) {
+                        Box(Modifier.fillMaxWidth().height(78.dp)) {
                             Row(Modifier.align(Alignment.CenterStart),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                MatteSurface(Modifier.size(52.dp), CircleShape,
+                                MatteSurface(Modifier.size(50.dp), CircleShape,
                                     onClick = actions.onLook, onLongClick = actions.onLookLong,
                                     contentDescription = "Film looks ${state.lookName}") {
                                     Text("FVL", color = CamTokens.Ink, fontSize = 13.sp,
@@ -237,34 +252,34 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                                         "Self timer ${state.timerSec} seconds, tap to change"
                                     else "Self timer off, tap to set",
                                     actions.onTimer,
-                                    width = 52.dp, height = 52.dp,
+                                    width = 50.dp, height = 50.dp,
                                     active = state.timerSec > 0,
                                     label = if (state.timerSec > 0) "${state.timerSec}s"
                                             else "TIMER")
                             }
-                            RefShutter(state.capturing, state.recording, 80.dp,
+                            RefShutter(state.capturing, state.recording, 74.dp,
                                 actions.onShutter,
                                 actions.onTimer,
                                 Modifier.align(Alignment.Center))
                             // Switch camera: camera + swap arrows + FLIP label.
                             MatteIconButton(CamIcons.Flip, "Switch camera", actions.onFlip,
                                 modifier = Modifier.align(Alignment.CenterEnd),
-                                width = 52.dp, height = 52.dp, enabled = state.flipEnabled,
+                                width = 50.dp, height = 50.dp, enabled = state.flipEnabled,
                                 label = "FLIP")
                         }
                         Spacer(Modifier.height(10.dp))
                         // Gallery pill | PHOTO/VIDEO switch | M AUTO pill
-                        Row(Modifier.fillMaxWidth().height(52.dp),
+                        Row(Modifier.fillMaxWidth().height(50.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             GalleryThumb(state.galleryBitmap, state.shotCount,
-                                actions.onGallery, width = 72.dp, height = 52.dp, pill = true)
+                                actions.onGallery, width = 68.dp, height = 50.dp, pill = true)
                             Spacer(Modifier.weight(1f))
                             PhotoVideoSwitch(state.modeCode == "MO" || state.recording,
                                 state.recording) { video ->
                                 actions.onModeCode(if (video) "MO" else "NT")
                             }
                             Spacer(Modifier.weight(1f))
-                            MatteSurface(Modifier.height(52.dp), RoundedCornerShape(999.dp),
+                            MatteSurface(Modifier.height(50.dp), RoundedCornerShape(999.dp),
                                 onClick = {
                                     actions.onExposurePriority(
                                         listOf("A", "M", "S", "I").let {
@@ -286,10 +301,11 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                                 }
                             }
                         }
-                        // Bottom pad matching the 12dp top pad, so the
+                        // Bottom pad matching the 10dp top pad, so the
                         // last row is never flush with / clipped by the
-                        // deck's bottom edge (part of DECK_CONTENT_DP).
-                        Spacer(Modifier.height(12.dp))
+                        // deck's bottom edge (part of DECK_CONTENT_DP);
+                        // the gesture inset is added below this.
+                        Spacer(Modifier.height(10.dp))
                     }
                 }
             }
@@ -297,8 +313,13 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             // above the actual (measured) deck top edge — never cropped
             // by the deck at any aspect ratio or gesture inset.
             if (!state.clean) {
+                // 20dp clear gap above the deck (was 14dp): the deck pills'
+                // 8dp shadow plus the strip itself need the room, otherwise
+                // the strip's bottom edge merges into / is cut by the deck.
+                // Horizontal padding keeps the strip off the screen edges.
                 Box(Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = effectiveDeckHeight + 14.dp)) {
+                    .padding(start = 16.dp + leftInset, end = 16.dp + rightInset,
+                        bottom = effectiveDeckHeight + 20.dp)) {
                     FocalStrip(state.zoomStops, state.zoomCur, actions.onZoomStop,
                         actions.onZoomSwipe)
                 }
@@ -323,7 +344,7 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             if (!state.clean && (state.showLooks || state.recording ||
                     (state.plateLabel == "ADV" && state.waveform.isNotEmpty()))) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(horizontal = 14.dp).padding(bottom = effectiveDeckHeight + 8.dp)
+                    .padding(start = 14.dp + leftInset, end = 14.dp + rightInset).padding(bottom = effectiveDeckHeight + 8.dp)
                     .matteDeck().padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (state.recording) {
@@ -347,7 +368,7 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             AnimatedVisibility(
                 showQuick && !state.clean, enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopStart)
-                    .padding(start = 14.dp, top = 72.dp + topInset).zIndex(40f)
+                    .padding(start = 14.dp + leftInset, top = 72.dp + maxOf(topInset, 4.dp)).zIndex(40f)
             ) {
                 QuickSettingsPanel(state, actions, onAllSettings = { showQuick = false; actions.onSettings() })
             }
@@ -356,7 +377,7 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                 MatteIconButton(
                     CamIcons.Expand, "Exit clean view", actions.onClean,
                     modifier = Modifier.align(Alignment.TopEnd)
-                        .padding(end = 14.dp, top = 14.dp + topInset).zIndex(40f),
+                        .padding(end = 14.dp + rightInset, top = 14.dp + maxOf(topInset, 4.dp)).zIndex(40f),
                     width = 48.dp, height = 48.dp, active = true
                 )
             }
@@ -395,13 +416,13 @@ private fun FilmCircle(lookName: String, onLook: () -> Unit, onLookLong: () -> U
  *  returns to NT stills. Disabled while recording so a take is not cut. */
 @Composable
 private fun PhotoVideoSwitch(video: Boolean, recording: Boolean, onSelect: (Boolean) -> Unit) {
-    MatteSurface(Modifier.height(52.dp), RoundedCornerShape(999.dp), recessed = true,
+    MatteSurface(Modifier.height(50.dp), RoundedCornerShape(999.dp), recessed = true,
         contentDescription = if (video) "Video mode" else "Photo mode") {
-        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
+        Row(Modifier.padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically) {
             listOf(false to "PHOTO", true to "VIDEO").forEach { (isVideo, label) ->
                 val sel = video == isVideo
-                Row(Modifier.height(44.dp).clip(RoundedCornerShape(999.dp))
+                Row(Modifier.height(46.dp).clip(RoundedCornerShape(999.dp))
                     .background(if (sel) androidx.compose.ui.graphics.Brush.verticalGradient(listOf(CamTokens.SelectedTop, CamTokens.SelectedBottom)) else androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
                     .clickable(interactionSource = remember { MutableInteractionSource() },
                         indication = null, enabled = !recording) { onSelect(isVideo) }

@@ -108,12 +108,12 @@ private fun ParamPill(
     modifier: Modifier = Modifier, onClick: () -> Unit
 ) {
     MatteSurface(
-        modifier.height(76.dp), RoundedCornerShape(CamTokens.PillCorner), enabled = enabled, onClick = onClick,
+        modifier.height(66.dp), RoundedCornerShape(CamTokens.PillCorner), enabled = enabled, onClick = onClick,
         contentDescription = "$label $value"
     ) {
         Box(Modifier.fillMaxSize()) {
             Column(
-                Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 6.dp),
+                Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -123,12 +123,12 @@ private fun ParamPill(
                     fontWeight = FontWeight.Medium, letterSpacing = 1.4.sp, maxLines = 1
                 )
                 Text(
-                    value, color = CamTokens.Ink, fontSize = 23.sp, lineHeight = 26.sp,
+                    value, color = CamTokens.Ink, fontSize = 21.sp, lineHeight = 23.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1,
                     style = TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR)
                 )
-                Spacer(Modifier.height(3.dp))
-                TickScale(Modifier.fillMaxWidth().height(8.dp))
+                Spacer(Modifier.height(2.dp))
+                TickScale(Modifier.fillMaxWidth().height(7.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Text(minLabel, color = CamTokens.Faint, fontSize = 8.5.sp, lineHeight = 10.sp,
                         maxLines = 1, style = TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR))

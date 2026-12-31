@@ -302,14 +302,14 @@ class CameraGLView @JvmOverloads constructor(
         private var surfaceH = 0
         private var aspectShort = 3
         private var aspectLong = 4
-        private var cropX = 0
-        private var cropY = 0
         private var cropW = 0
         private var cropH = 0
         private var scaleX = 1f
         private var scaleY = 1f
-        private var bgScaleX = 1f
-        private var bgScaleY = 1f
+        // Cover scale for the whole display: the one transform the
+        // full-screen preview pass uses everywhere (see onDrawFrame).
+        private var fullScaleX = 1f
+        private var fullScaleY = 1f
 
         private val quadVertices = floatBuf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
         private val quadTex = floatBuf(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
@@ -660,17 +660,14 @@ class CameraGLView @JvmOverloads constructor(
         private fun recomputeCrop() {
             if (surfaceW == 0 || surfaceH == 0) return
             // Full screen: the capture frame is the largest true-aspect
-            // rectangle centred in the whole display (PreviewFrame). The
-            // area outside it is filled by a full-brightness cover of the same
-            // preview (drawn first in onDrawFrame), never black bars.
+            // rectangle centred in the whole display (PreviewFrame); it is
+            // the overlay guide / metering / thumbnail geometry. The live
+            // preview itself is ONE full-display pass (onDrawFrame), so
+            // there is no second fill pass to disagree with it.
             // Plate/mode never change the frame.
             val (fw, fh) = PreviewFrame.frameSize(
                 surfaceW.toFloat(), surfaceH.toFloat(), aspectShort, aspectLong)
             cropW = fw.toInt().coerceAtLeast(1); cropH = fh.toInt().coerceAtLeast(1)
-            cropX = (surfaceW - cropW) / 2
-            // glViewport origin is bottom-left; frame is centred, so the
-            // bottom offset equals the top offset.
-            cropY = (surfaceH - cropH) / 2
             recomputeCover()
         }
 
@@ -688,7 +685,7 @@ class CameraGLView @JvmOverloads constructor(
 
         private fun recomputeCover() {
             val (sx, sy) = coverScale(cropW, cropH); scaleX = sx; scaleY = sy
-            val (bx, by) = coverScale(surfaceW, surfaceH); bgScaleX = bx; bgScaleY = by
+            val (bx, by) = coverScale(surfaceW, surfaceH); fullScaleX = bx; fullScaleY = by
         }
 
         fun setGhost(bmp: Bitmap?, params: MeParams, frames: Int) {
@@ -734,7 +731,8 @@ class CameraGLView @JvmOverloads constructor(
 
         private fun drawQuad(lut: Int, mix: Float, effects: Boolean, blurTex: Int = 0,
                              ghost: Boolean = true, dim: Float = 1f,
-                             sx: Float = scaleX, sy: Float = scaleY) {
+                             sx: Float = scaleX, sy: Float = scaleY,
+                             fullScreen: Boolean = false) {
             GLES20.glUseProgram(program)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
@@ -775,13 +773,24 @@ class CameraGLView @JvmOverloads constructor(
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ghostTex)
                 GLES20.glUniform1i(uGhostTex, 5)
-                // centre-crop the upright full-frame ghost to the framed aspect, like the still
-                val ga = g.width.toFloat() / g.height
-                val ra = cropW.toFloat() / cropH
-                var sx = 1f
-                var sy = 1f
-                if (ga > ra) sx = ra / ga else sy = ga / ra
-                GLES20.glUniform4f(uGhostRect, (1f - sx) / 2f, (1f - sy) / 2f, sx, sy)
+                if (fullScreen) {
+                    // The ghost is a captured frame (sensor fractions
+                    // scaleX/scaleY); the full-screen pass shows sensor
+                    // fractions fullScaleX/fullScaleY. Map screen -> ghost
+                    // with the same centre and per-pixel step as the live
+                    // image so the two stay registered everywhere.
+                    val gx = fullScaleX / scaleX
+                    val gy = fullScaleY / scaleY
+                    GLES20.glUniform4f(uGhostRect, (1f - gx) / 2f, (1f - gy) / 2f, gx, gy)
+                } else {
+                    // centre-crop the upright full-frame ghost to the framed aspect, like the still
+                    val ga = g.width.toFloat() / g.height
+                    val ra = cropW.toFloat() / cropH
+                    var sx = 1f
+                    var sy = 1f
+                    if (ga > ra) sx = ra / ga else sy = ga / ra
+                    GLES20.glUniform4f(uGhostRect, (1f - sx) / 2f, (1f - sy) / 2f, sx, sy)
+                }
                 // the front preview is mirrored, the saved frames are not
                 GLES20.glUniform4f(uGhostP, ghostMode.toFloat(), ghostFrames.toFloat(), if (front) 1f else 0f, 0f)
                 val gp = ghostParams
@@ -842,15 +851,16 @@ class CameraGLView @JvmOverloads constructor(
             GLES20.glClearColor(0f, 0f, 0f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             if (cropW == 0 || cropH == 0) return
-            // Full-bleed cover fill at full brightness, so the area
-            // outside the capture frame (behind top pills and deck) is
-            // live preview, not black bars. Same LUT, no peaking/zebra/ghost.
-            if (cropW < surfaceW || cropH < surfaceH) {
-                drawQuad(lut, mix, effects = false, ghost = false, dim = 1f,
-                    sx = bgScaleX, sy = bgScaleY)
-            }
-            GLES20.glViewport(cropX, cropY, cropW, cropH)
-            drawQuad(lut, mix, effects = true, blurTex = blurred)
+            // ONE continuous full-screen pass. Previously a cover fill for
+            // the whole display (coverScale(surface)) was drawn first and
+            // the capture frame over it with a different cover scale
+            // (coverScale(frame)); the two texture transforms disagreed,
+            // so the image jumped/duplicated at the frame edge (visible
+            // seam across the top of the preview). A single transform for
+            // every pixel cannot seam: the frame rectangle remains the
+            // overlay guide, and capture still crops to its aspect.
+            drawQuad(lut, mix, effects = true, blurTex = blurred,
+                sx = fullScaleX, sy = fullScaleY, fullScreen = true)
         }
 
         private fun makeNoiseTexture(filter: Int): Int {
@@ -899,12 +909,15 @@ class CameraGLView @JvmOverloads constructor(
 
         /** Grade into a quarter-size target, then blur it (separable 9-tap gaussian). Returns the texture. */
         private fun blurPasses(lut: Int, mix: Float): Int {
-            val w = max(16, cropW / 4)
-            val h = max(16, cropH / 4)
+            // Quarter of the display, same full-screen transform as the
+            // main pass, so the blur texture registers pixel-for-pixel.
+            val w = max(16, surfaceW / 4)
+            val h = max(16, surfaceH / 4)
             if (!ensureFbos(w, h)) return 0
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboIds[0])
             GLES20.glViewport(0, 0, w, h)
-            drawQuad(lut, mix, effects = false)
+            drawQuad(lut, mix, effects = false,
+                sx = fullScaleX, sy = fullScaleY, fullScreen = true)
             // sigma relative to the frame's short side; taps are 2 sigma-units apart / 2
             val sigma = Effects.BLUR_SIGMA * min(w, h)
             val step = sigma / 2f

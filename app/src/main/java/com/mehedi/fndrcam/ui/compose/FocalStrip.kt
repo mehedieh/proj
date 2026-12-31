@@ -44,7 +44,7 @@ fun FocalStrip(
     var lastStop by remember { mutableFloatStateOf(current) }
     val active = stops.indices.minByOrNull { abs(stops[it] - current) } ?: 0
     Row(
-        modifier.height(44.dp)
+        modifier.height(48.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(Color(0xE6111111))
             .pointerInput(stops) {
@@ -66,7 +66,7 @@ fun FocalStrip(
             val selected = i == active
             val mm = (24f * s).roundToInt()
             Box(
-                Modifier.height(32.dp).widthIn(min = 44.dp)
+                Modifier.height(34.dp).widthIn(min = 44.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (selected) Color.White else Color.Transparent)
                     .semantics { contentDescription = "${mm}mm focal length" }

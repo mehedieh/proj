@@ -4,8 +4,9 @@ package com.mehedi.fndrcam
  * Single source of truth for the full-screen camera frame.
  * The preview fills the whole display edge-to-edge, behind the top pills
  * and the deck. The capture frame is the largest true-aspect rectangle
- * centred in the display; outside it the same preview is cover-filled at
- * full brightness in GL, so there are no black bars and no distortion.
+ * centred in the display and used as the overlay guide; the live preview
+ * is a single full-display GL pass with one texture transform, so there
+ * are no black bars, no distortion and no seam at the frame edge.
  * Plate/mode
  * never change the frame.
  */
@@ -13,17 +14,18 @@ object PreviewFrame {
     const val TOP_BAR_DP = 64f
 
     /**
-     * Exact height of the deck's normal content, top pad to bottom pad:
-     * 12 + SS/EV pills 76 + 12 + WB/readout row 52 + 14 + shutter row 84
-     * + 10 + gallery/PHOTO-VIDEO row 52 + 12 bottom pad = 324dp.
-     * The deck must never be shorter than this or its top row (SS/EV
-     * pills) is squeezed/clipped at the deck's top edge. The old 318dp
-     * floor was 6dp short of the content.
+     * Exact height of the deck's normal content, top pad to bottom
+     * pad: 10 + SS/EV pills 66 + 10 + WB/readout row 50 + 12 +
+     * shutter row 78 + 10 + gallery/PHOTO-VIDEO row 50 + 10 bottom
+     * pad = 296dp (between the original 324dp and the pressed
+     * 260dp). The deck is exactly this tall on every
+     * screen — never stretched by screen height, never shorter than
+     * its content — so no row is squeezed/clipped at either edge and
+     * the preview gains the freed space.
      */
-    const val DECK_CONTENT_DP = 324f
+    const val DECK_CONTENT_DP = 296f
 
-    fun deckHeightDp(screenHeightDp: Float): Float =
-        (screenHeightDp * 0.38f).coerceIn(DECK_CONTENT_DP, 344f)
+    fun deckHeightDp(screenHeightDp: Float): Float = DECK_CONTENT_DP
 
     /** Largest (width, height) of aspect short:long fitting regionW x regionH. */
     fun frameSize(regionW: Float, regionH: Float, shortSide: Int, longSide: Int): Pair<Float, Float> {
