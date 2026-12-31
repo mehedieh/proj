@@ -31,6 +31,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
@@ -116,6 +117,7 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             // (bottom); bars are hidden, so these are usually cutout /
             // gesture insets only.
             val density = LocalDensity.current
+            val layoutDirection = LocalLayoutDirection.current
             val topInset = with(density) {
                 maxOf(WindowInsets.statusBars.getTop(density),
                     WindowInsets.displayCutout.getTop(density)).toDp()
@@ -128,12 +130,12 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             // add the cutout/system-bar side insets to its own 16dp margin
             // or the gear/expand circles are cut at the screen edge.
             val leftInset = with(density) {
-                maxOf(WindowInsets.displayCutout.getLeft(density),
-                    WindowInsets.systemBars.getLeft(density)).toDp()
+                maxOf(WindowInsets.displayCutout.getLeft(density, layoutDirection),
+                    WindowInsets.systemBars.getLeft(density, layoutDirection)).toDp()
             }
             val rightInset = with(density) {
-                maxOf(WindowInsets.displayCutout.getRight(density),
-                    WindowInsets.systemBars.getRight(density)).toDp()
+                maxOf(WindowInsets.displayCutout.getRight(density, layoutDirection),
+                    WindowInsets.systemBars.getRight(density, layoutDirection)).toDp()
             }
             // Deck height on every plate/mode: at least the exact content
             // height (PreviewFrame.DECK_CONTENT_DP) plus the gesture inset,
