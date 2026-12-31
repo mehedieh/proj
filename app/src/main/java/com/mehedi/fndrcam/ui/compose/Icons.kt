@@ -129,4 +129,16 @@ object CamIcons {
         stroke { moveTo(4f,8.4f); lineTo(8f,8.4f); lineTo(9.6f,6.2f); lineTo(14.4f,6.2f); lineTo(16f,8.4f); lineTo(20f,8.4f); lineTo(20f,18f); lineTo(4f,18f); close() }
         fill { moveTo(10.2f,13.2f); arcTo(1.8f,1.8f,0f,false,true,13.8f,13.2f); arcTo(1.8f,1.8f,0f,false,true,10.2f,13.2f); close() }
     }
+    val TripleCircles = icon("tripleCircles") { // reference oval button: three interlocking rings
+        stroke { moveTo(8.4f,9.6f); arcTo(3.6f,3.6f,0f,false,true,15.6f,9.6f); arcTo(3.6f,3.6f,0f,false,true,8.4f,9.6f); close() }
+        stroke { moveTo(4.8f,15.6f); arcTo(3.6f,3.6f,0f,false,true,12f,15.6f); arcTo(3.6f,3.6f,0f,false,true,4.8f,15.6f); close() }
+        stroke { moveTo(12f,15.6f); arcTo(3.6f,3.6f,0f,false,true,19.2f,15.6f); arcTo(3.6f,3.6f,0f,false,true,12f,15.6f); close() }
+    }
+    val Clock = icon("clock") { // reference timer: plain clock face, hands to ~4
+        stroke { moveTo(4.6f,12f); arcTo(7.4f,7.4f,0f,false,true,19.4f,12f); arcTo(7.4f,7.4f,0f,false,true,4.6f,12f); close() }
+        stroke { moveTo(12f,7.6f); lineTo(12f,12f); lineTo(15.4f,13.8f) }
+    }
+    val Ring = icon("ring") { // reference flip circle: single white ring
+        stroke { moveTo(6.4f,12f); arcTo(5.6f,5.6f,0f,false,true,17.6f,12f); arcTo(5.6f,5.6f,0f,false,true,6.4f,12f); close() }
+    }
 }

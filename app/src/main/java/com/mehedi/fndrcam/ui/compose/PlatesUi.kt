@@ -50,7 +50,7 @@ fun RefShutter(capturing: Boolean, recording: Boolean, size: Dp, onShutter: () -
                onLong: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     MatteSurface(modifier.size(size), CircleShape, enabled = true,
         onClick = onShutter, onLongClick = onLong, contentDescription = "Shutter") {
-        Box(Modifier.size(size - 14.dp).clip(CircleShape)
+        Box(Modifier.size(size - 18.dp).clip(CircleShape)
             .drawBehind {
                 drawCircle(brush = Brush.radialGradient(
                     colors = if (capturing) listOf(Color(0xFFBDBDBD), Color(0xFF8A8A8A))
@@ -58,7 +58,7 @@ fun RefShutter(capturing: Boolean, recording: Boolean, size: Dp, onShutter: () -
                     center = Offset(this.size.width * 0.38f, this.size.height * 0.32f),
                     radius = this.size.width * 0.9f))
             }
-            .border(2.dp, Color(0xFF1A1A1A), CircleShape),
+            .border(3.dp, Color.Black, CircleShape),
             contentAlignment = Alignment.Center) {
             if (recording) Box(Modifier.size(size * 0.30f)
                 .clip(RoundedCornerShape(5.dp)).background(RefRed))
@@ -86,24 +86,33 @@ fun TickScale(modifier: Modifier = Modifier, redCentre: Boolean = true) {
 fun ReadoutTriplet(state: CameraUiState, actions: CameraActions, modifier: Modifier = Modifier,
                    compact: Boolean = false) {
     val ev = state.ev.removeSuffix(" EV").trim()
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp)) {
-        ReadoutCell(state.shutter, "SS", compact) { actions.onParam(ReadoutParam.SHUTTER) }
-        ReadoutCell(ev, "EV", compact) { actions.onParam(ReadoutParam.EV) }
-        ReadoutCell(state.iso, "ISO", compact) { actions.onParam(ReadoutParam.ISO) }
+    // Reference: readout inside ONE leather pill, vertical dividers,
+    // value over muted label, centred per cell.
+    MatteSurface(modifier.height(if (compact) 44.dp else 52.dp),
+        RoundedCornerShape(999.dp), contentDescription = "Exposure readout") {
+        Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            ReadoutCell(state.shutter, "SS", compact, Modifier.weight(1f)) { actions.onParam(ReadoutParam.SHUTTER) }
+            Box(Modifier.width(1.dp).height(30.dp).background(CamTokens.Border))
+            ReadoutCell(ev, "EV", compact, Modifier.weight(1f)) { actions.onParam(ReadoutParam.EV) }
+            Box(Modifier.width(1.dp).height(30.dp).background(CamTokens.Border))
+            ReadoutCell(state.iso, "ISO", compact, Modifier.weight(1f)) { actions.onParam(ReadoutParam.ISO) }
+        }
     }
 }
 
 @Composable
-private fun ReadoutCell(value: String, label: String, compact: Boolean, onClick: () -> Unit) {
-    Column(Modifier.clickable(interactionSource = remember { MutableInteractionSource() },
+private fun ReadoutCell(value: String, label: String, compact: Boolean,
+                        modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(interactionSource = remember { MutableInteractionSource() },
         indication = null, onClick = onClick)
         .semantics { contentDescription = "$label $value" }
-        .padding(horizontal = 2.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.End) {
-        Text(value, color = CamTokens.Ink, fontSize = if (compact) 12.sp else 14.sp,
-            fontWeight = FontWeight.Medium, maxLines = 1)
-        Box(Modifier.width(26.dp).height(1.dp).background(CamTokens.Border))
-        Text(label, color = CamTokens.Muted, fontSize = 8.sp,
+        .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = CamTokens.Ink, fontSize = if (compact) 13.sp else 16.sp,
+            lineHeight = if (compact) 15.sp else 18.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR))
+        Text(label, color = CamTokens.Muted, fontSize = 8.5.sp, lineHeight = 10.sp,
             fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp, maxLines = 1)
     }
 }
@@ -111,7 +120,7 @@ private fun ReadoutCell(value: String, label: String, compact: Boolean, onClick:
 @Composable
 fun GalleryThumb(bitmap: Bitmap?, count: Int, onGallery: () -> Unit,
                  width: Dp = 52.dp, height: Dp = 52.dp, pill: Boolean = false) {
-    val shape = if (pill) RoundedCornerShape(999.dp) else RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(16.dp) // reference rounded-rect thumb
     MatteSurface(Modifier.size(width, height), shape, onClick = onGallery,
         contentDescription = "Gallery, $count shots") {
         Box(Modifier.fillMaxSize().clip(shape).background(CamTokens.SurfacePressed),
@@ -210,7 +219,7 @@ fun PlateProfessional(state: CameraUiState, actions: CameraActions, onShutterLon
                 // M S I exposure priority pill, selected in lighter circle
                 MatteSurface(Modifier.height(48.dp), RoundedCornerShape(999.dp),
                     contentDescription = "Exposure priority") {
-                    Row(Modifier.padding(horizontal = 6.dp),
+                    Row(Modifier.fillMaxSize().padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         listOf("M", "S", "I").forEach { p ->

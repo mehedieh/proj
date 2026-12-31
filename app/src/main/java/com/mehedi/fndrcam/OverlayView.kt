@@ -33,6 +33,7 @@ class OverlayView @JvmOverloads constructor(
     private var aspectLong = 4
     private var insetTopPx = 0
     private var insetBottomPx = 0
+    private var insetSidePx = 0
     private val frame = RectF()
     private val corners = Path()
 
@@ -76,8 +77,9 @@ class OverlayView @JvmOverloads constructor(
     }
 
     /** Fixed preview-frame insets; identical maths to CameraGLView (PreviewFrame). */
-    fun setPreviewInsets(topPx: Int, bottomPx: Int) {
+    fun setPreviewInsets(topPx: Int, bottomPx: Int, sidePx: Int = 0) {
         insetTopPx = topPx.coerceAtLeast(0); insetBottomPx = bottomPx.coerceAtLeast(0)
+        insetSidePx = sidePx.coerceAtLeast(0)
         invalidate()
     }
 
@@ -122,10 +124,10 @@ class OverlayView @JvmOverloads constructor(
         // Same fixed region as the GL crop: between top bar and fixed deck.
         val regionH = (height - insetTopPx - insetBottomPx).coerceAtLeast(1).toFloat()
         val ra = aspectShort.toFloat() / aspectLong.toFloat()
-        var w = width.toFloat()
-        var h = w / ra
-        if (h > regionH) { h = regionH; w = h * ra }
-        val l = (width - w) / 2f
+        // Identical to GL: fixed frame width, capped height, cover crop.
+        val w = (width - insetSidePx * 2).coerceAtLeast(1).toFloat()
+        val h = (w / ra).coerceAtMost(regionH)
+        val l = insetSidePx.toFloat()
         val t = insetTopPx + (regionH - h) / 2f
         frame.set(l, t, l + w, t + h)
     }
@@ -140,7 +142,7 @@ class OverlayView @JvmOverloads constructor(
 
         val cx = frame.centerX()
         val cy = frame.centerY()
-        val ringR = frame.width() * 0.13f
+        val ringR = frame.width() * 0.085f
         if (grid == GRID_CROSS) {
             // long hairline cross through the frame, open around the level ring
             canvas.drawLine(cx, frame.top, cx, cy - ringR * 1.45f, gridPaint)
@@ -161,8 +163,8 @@ class OverlayView @JvmOverloads constructor(
             arcRect.set(cx - ringR, cy - ringR, cx + ringR, cy + ringR)
             canvas.drawArc(arcRect, 200f, 140f, false, arcPaint)
             canvas.drawArc(arcRect, 20f, 140f, false, arcPaint)
-            val half = frame.width() * 0.2f
-            val joint = frame.width() * 0.12f
+            val half = frame.width() * 0.14f
+            val joint = frame.width() * 0.08f
             val gap = dp(4f)
             levelPaint.color = col
             canvas.save()

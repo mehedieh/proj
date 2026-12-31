@@ -1,21 +1,17 @@
 package com.mehedi.fndrcam
 
 /**
- * Single source of truth for the camera preview frame.
- *
- * The preview rect is determined ONLY by the selected aspect ratio and the
- * screen size. It must never depend on the Action Plate (PRO/MIN/ADV), the
- * NT/NO/FM/MO mode, or how many controls a plate shows: switching plates
- * changes only the control deck, never the framing. The deck therefore has
- * a fixed height on every plate; shorter plates absorb the difference as
- * matte spacing inside the deck, and taller content (waveform, recipe
- * strip, recording strip) overlays above the deck instead of shrinking it.
+ * Single source of truth for the kept matte camera frame (reference UI).
+ * Top bar 64dp, preview inset 16dp each side with rounded corners, fixed
+ * deck below. Frame width is always screen width minus the 16dp margins;
+ * height follows the selected aspect but is capped to the region between
+ * top bar and deck, with the image cover-cropped inside the frame. A tall
+ * aspect (16:9 portrait) therefore never produces narrow black side bars.
+ * Plate/mode never change the frame.
  */
 object PreviewFrame {
-    /** Reference top bar: tiny gear / centred status / hexagon, 44dp tall. */
-    const val TOP_BAR_DP = 44f
-
-    /** Fixed control-deck height for a screen of [screenHeightDp]. Plate-independent. */
+    const val TOP_BAR_DP = 64f
+    const val SIDE_MARGIN_DP = 16f
     fun deckHeightDp(screenHeightDp: Float): Float =
-        (screenHeightDp * 0.30f).coerceIn(238f, 264f)
+        (screenHeightDp * 0.38f).coerceIn(318f, 344f)
 }

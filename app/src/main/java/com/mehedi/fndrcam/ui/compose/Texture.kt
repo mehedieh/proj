@@ -27,9 +27,9 @@ import androidx.compose.ui.unit.dp
 object MatteTexture {
     /** Tile edge in px; the pattern repeats seamlessly at this period. */
     const val TILE_PX = 256f
-    const val GRAIN_LIGHT_ALPHA = 0.030f
-    const val GRAIN_DARK_ALPHA = 0.038f
-    const val HIGHLIGHT_ALPHA = 0.075f
+    const val GRAIN_LIGHT_ALPHA = 0.045f
+    const val GRAIN_DARK_ALPHA = 0.055f
+    const val HIGHLIGHT_ALPHA = 0.13f
     const val INNER_SHADOW_ALPHA = 0.42f
 
     // One fixed tile of grain: (x, y in 0..1, isLight). Same seed everywhere
@@ -40,7 +40,7 @@ object MatteTexture {
             s = s * 1103515245 + 12345
             return ((s ushr 16) and 0x7FFF) / 32767f
         }
-        List(340) { i -> Triple(next(), next(), i % 2 == 0) }
+        List(1100) { i -> Triple(next(), next(), i % 2 == 0) }
     }
 }
 
@@ -72,7 +72,7 @@ fun Modifier.matteGrain(
     }
     val lightColor = Color.White.copy(alpha = lightAlpha)
     val darkColor = Color.Black.copy(alpha = darkAlpha)
-    val w = 1.35f
+    val w = 1.05f
     onDrawBehind {
         if (dark.isNotEmpty()) drawPoints(dark, PointMode.Points, darkColor, w, StrokeCap.Round)
         if (light.isNotEmpty()) drawPoints(light, PointMode.Points, lightColor, w, StrokeCap.Round)

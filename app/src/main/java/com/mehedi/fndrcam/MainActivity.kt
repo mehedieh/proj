@@ -964,7 +964,7 @@ class MainActivity : AppCompatActivity() {
         val v = if (on) View.INVISIBLE else View.VISIBLE
         b.formatPill.visibility = v
         b.statusBox.visibility = v
-        b.zoomRow.visibility = if (on || zoomStops.size <= 1) View.INVISIBLE else View.VISIBLE
+        b.zoomRow.visibility = View.INVISIBLE // Compose focal pill inside preview replaces XML zoom row
         b.overlay.grid = if (on) OverlayView.GRID_OFF else gridMode
         b.overlay.levelOn = !on && levelOn
         b.hideBtn.setImageResource(if (on) R.drawable.ic_eye else R.drawable.ic_eye_off)
@@ -1287,7 +1287,7 @@ class MainActivity : AppCompatActivity() {
             b.zoomRow.addView(tv)
             zoomStopViews.add(tv)
         }
-        b.zoomRow.visibility = if (stops.size > 1 && !cleanUi) View.VISIBLE else View.INVISIBLE
+        b.zoomRow.visibility = View.INVISIBLE
         positionFrameOverlays()
     }
 
@@ -1776,8 +1776,9 @@ class MainActivity : AppCompatActivity() {
         val screenDp = dm.heightPixels / dm.density
         val topPx = (PreviewFrame.TOP_BAR_DP * dm.density).toInt()
         val bottomPx = (PreviewFrame.deckHeightDp(screenDp) * dm.density).toInt()
-        b.cameraView.setPreviewInsets(topPx, bottomPx)
-        b.overlay.setPreviewInsets(topPx, bottomPx)
+        val sidePx = (PreviewFrame.SIDE_MARGIN_DP * dm.density).toInt()
+        b.cameraView.setPreviewInsets(topPx, bottomPx, sidePx)
+        b.overlay.setPreviewInsets(topPx, bottomPx, sidePx)
     }
 
     private fun applyAspect() {
@@ -1828,9 +1829,9 @@ class MainActivity : AppCompatActivity() {
         }
         val title = TextView(this).apply {
             text = "SETTINGS"
-            setTextColor(ink)
-            textSize = 15f
-            typeface = AppFonts.medium(context)
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            typeface = AppFonts.semiBold(context)
             letterSpacing = 0.2f
             setPadding((4 * d).toInt(), 0, 0, (12 * d).toInt())
         }
@@ -1840,19 +1841,22 @@ class MainActivity : AppCompatActivity() {
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding((6 * d).toInt(), 0, (6 * d).toInt(), 0)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (52 * d).toInt())
+                setPadding((20 * d).toInt(), 0, (20 * d).toInt(), 0)
+                background = getDrawable(R.drawable.leather_pill)
+                elevation = 8 * d
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (56 * d).toInt())
+                    .apply { bottomMargin = (10 * d).toInt() }
                 isClickable = true
                 isFocusable = true
             }
             val l = TextView(this).apply {
-                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 11.5f
-                typeface = AppFonts.light(context); letterSpacing = 0.08f
+                text = label; setTextColor(Color.WHITE); textSize = 13f
+                typeface = AppFonts.semiBold(context); letterSpacing = 0.04f
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val v = TextView(this).apply {
-                text = value(); setTextColor(yellow); textSize = 12f
-                typeface = AppFonts.medium(context); letterSpacing = 0.08f
+                text = value(); setTextColor(Color.argb(255, 200, 200, 200)); textSize = 12.5f
+                typeface = AppFonts.semiBold(context); letterSpacing = 0.08f
             }
             r.addView(l); r.addView(v)
             r.setOnClickListener {
@@ -1861,10 +1865,6 @@ class MainActivity : AppCompatActivity() {
                 v.text = value()
             }
             list.addView(r)
-            list.addView(View(this@MainActivity).apply {
-                setBackgroundColor(Color.argb(18, 255, 255, 255))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
-            })
         }
         fun onOff(on: Boolean) = if (on) "ON" else "OFF"
 
@@ -1874,12 +1874,15 @@ class MainActivity : AppCompatActivity() {
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding((6 * d).toInt(), 0, (2 * d).toInt(), 0)
+                setPadding((20 * d).toInt(), 0, (8 * d).toInt(), 0)
+                background = getDrawable(R.drawable.leather_pill)
+                elevation = 8 * d
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (56 * d).toInt())
+                    .apply { bottomMargin = (10 * d).toInt() }
             }
             val l = TextView(this).apply {
-                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 11.5f
-                typeface = AppFonts.light(context); letterSpacing = 0.08f
+                text = label; setTextColor(Color.WHITE); textSize = 13f
+                typeface = AppFonts.semiBold(context); letterSpacing = 0.04f
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val sw = MatteSwitch(this).apply {
@@ -1890,10 +1893,6 @@ class MainActivity : AppCompatActivity() {
             }
             r.addView(l); r.addView(sw)
             list.addView(r)
-            list.addView(View(this@MainActivity).apply {
-                setBackgroundColor(Color.argb(18, 255, 255, 255))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
-            })
         }
 
         row("RESOLUTION", { resList.getOrNull(resIdx)?.let { "${it.label} · ${it.size.width}×${it.size.height}" } ?: "—" }) { cycleResolution() }
@@ -2573,8 +2572,11 @@ class MainActivity : AppCompatActivity() {
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding((6 * d).toInt(), 0, (6 * d).toInt(), 0)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (52 * d).toInt())
+                setPadding((20 * d).toInt(), 0, (20 * d).toInt(), 0)
+                background = getDrawable(R.drawable.leather_pill)
+                elevation = 8 * d
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (56 * d).toInt())
+                    .apply { bottomMargin = (10 * d).toInt() }
                 isClickable = true; isFocusable = true
             }
             val l = TextView(this).apply {
@@ -2598,8 +2600,11 @@ class MainActivity : AppCompatActivity() {
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding((6 * d).toInt(), 0, (2 * d).toInt(), 0)
+                setPadding((20 * d).toInt(), 0, (8 * d).toInt(), 0)
+                background = getDrawable(R.drawable.leather_pill)
+                elevation = 8 * d
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (56 * d).toInt())
+                    .apply { bottomMargin = (10 * d).toInt() }
             }
             val l = TextView(this).apply {
                 text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 11.5f

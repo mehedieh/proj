@@ -5,9 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,9 +26,9 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /**
- * Reference focal row below the preview: 1.0x pill, M circle (exposure
- * priority), focal stops in mm with the selected stop in a dark chip with
- * dots, flip icon, AF/MF pill. Tap a stop or swipe to zoom smoothly.
+ * Kept matte focal pill inside the preview bottom: dark capsule, focal
+ * lengths in mm, selected stop in a white oval with black numerals.
+ * Tap a stop or swipe the pill to zoom smoothly.
  */
 @Composable
 fun FocalStrip(
@@ -41,31 +39,15 @@ fun FocalStrip(
     flipEnabled: Boolean = true,
     onPriority: () -> Unit = {}, onFocus: () -> Unit = {}, onFlip: () -> Unit = {}
 ) {
+    if (stops.size <= 1) return
     val haptic = LocalHapticFeedback.current
     var lastStop by remember { mutableFloatStateOf(current) }
     val active = stops.indices.minByOrNull { abs(stops[it] - current) } ?: 0
     Row(
-        modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        // 1.0x pill: tap returns to the 1x stop
-        MatteSurface(Modifier.height(44.dp), RoundedCornerShape(14.dp),
-            onClick = { onStop(1f) },
-            contentDescription = "Zoom ${trimZoom(current)}x, tap for 1x") {
-            Text(trimZoom(current) + "×", color = CamTokens.Ink, fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 13.dp))
-        }
-        // M circle: exposure priority
-        MatteSurface(Modifier.size(40.dp), CircleShape, onClick = onPriority,
-            contentDescription = "Exposure priority $exposurePriority") {
-            Text(exposurePriority, color = CamTokens.Ink, fontSize = 12.sp,
-                fontWeight = FontWeight.Medium)
-        }
-        // Focal stops, swipeable
-        Row(
-            Modifier.pointerInput(stops) {
+        modifier.height(44.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xE6111111))
+            .pointerInput(stops) {
                 detectHorizontalDragGestures { change, dragAmount ->
                     change.consume()
                     onSwipeZoom(exp(dragAmount / 260f))
@@ -75,70 +57,41 @@ fun FocalStrip(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 }
-            },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            stops.forEachIndexed { i, s ->
-                val selected = i == active
-                val mm = (24f * s).roundToInt()
-                Column(
-                    Modifier.width(if (selected) 44.dp else 36.dp).height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) Color(0xFF232323) else Color.Transparent)
-                        .semantics { contentDescription = "${mm}mm, ${trimZoom(s)}x zoom" }
-                        .clickable(interactionSource = remember { MutableInteractionSource() },
-                            indication = null) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onStop(s)
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(mm.toString(),
-                        color = if (selected) CamTokens.Ink else CamTokens.Muted,
-                        fontSize = if (selected) 15.sp else 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1)
-                    if (selected) {
-                        Text("MM", color = CamTokens.Muted, fontSize = 6.5.sp,
-                            fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, maxLines = 1)
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Box(Modifier.size(3.dp).clip(CircleShape).background(CamTokens.Ink))
-                            Box(Modifier.size(3.dp).clip(CircleShape).background(CamTokens.Faint))
-                        }
-                    }
-                }
             }
-        }
-        // Flip
-        Box(Modifier.size(44.dp)
-            .semantics { contentDescription = "Switch camera" }
-            .clickable(interactionSource = remember { MutableInteractionSource() },
-                indication = null, enabled = flipEnabled, onClick = onFlip),
-            contentAlignment = Alignment.Center) {
-            Icon(CamIcons.Flip, null, Modifier.size(19.dp),
-                tint = if (flipEnabled) CamTokens.Ink else CamTokens.Faint)
-        }
-        // AF / MF pill
-        MatteSurface(Modifier.height(44.dp), RoundedCornerShape(14.dp),
-            selected = focusLabel == "MF", onClick = onFocus,
-            contentDescription = "Focus $focusLabel") {
-            Text(focusLabel, color = CamTokens.Ink, fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
-                modifier = Modifier.padding(horizontal = 14.dp))
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        stops.forEachIndexed { i, s ->
+            val selected = i == active
+            val mm = (24f * s).roundToInt()
+            Box(
+                Modifier.height(32.dp).widthIn(min = 44.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (selected) Color.White else Color.Transparent)
+                    .semantics { contentDescription = "${mm}mm focal length" }
+                    .clickable(interactionSource = remember { MutableInteractionSource() },
+                        indication = null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onStop(s)
+                    }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(mm.toString(),
+                    color = if (selected) Color.Black else Color(0xFFB8B8B8),
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1)
+            }
         }
     }
 }
 
-private fun trimZoom(s: Float): String =
-    if (abs(s - s.roundToInt()) < 0.01f) s.roundToInt().toString() + ".0"
-    else String.format(java.util.Locale.US, "%.1f", s)
-
-@Preview(name = "RefFocalStrip", showBackground = true, backgroundColor = 0xFF060606, widthDp = 393)
+@Preview(name = "MatteFocalPill", showBackground = true, backgroundColor = 0xFF222222, widthDp = 393)
 @Composable
 private fun FocalPreview() = CkmraComposeTheme {
-    Box(Modifier.matteGround().padding(vertical = 12.dp)) {
-        FocalStrip(listOf(0.55f, 1f, 4.2f), 1f, {}, {})
+    Box(Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
+        FocalStrip(listOf(0.55f, 1f, 1.17f, 1.46f, 2.08f, 3.2f), 1f, {}, {})
     }
 }

@@ -148,8 +148,8 @@ class CameraGLView @JvmOverloads constructor(
     fun setAspect(shortSide: Int, longSide: Int) = queueEvent { renderer.setAspect(shortSide, longSide) }
     /** Fixed preview-frame insets (top bar / fixed-height deck). Plate-independent:
      *  switching Action Plates never moves or crops the preview. See PreviewFrame. */
-    fun setPreviewInsets(topPx: Int, bottomPx: Int) =
-        queueEvent { renderer.setPreviewInsets(topPx, bottomPx) }
+    fun setPreviewInsets(topPx: Int, bottomPx: Int, sidePx: Int = 0) =
+        queueEvent { renderer.setPreviewInsets(topPx, bottomPx, sidePx) }
     fun setEvSteps(steps: Int) = queueEvent { renderer.setEv(steps) }
 
     /**
@@ -311,6 +311,7 @@ class CameraGLView @JvmOverloads constructor(
         private var cropH = 0
         private var insetTopPx = 0
         private var insetBottomPx = 0
+        private var insetSidePx = 0
         private var scaleX = 1f
         private var scaleY = 1f
 
@@ -428,8 +429,9 @@ class CameraGLView @JvmOverloads constructor(
         fun setAspect(shortSide: Int, longSide: Int) {
             aspectShort = shortSide; aspectLong = longSide; recomputeCrop()
         }
-        fun setPreviewInsets(topPx: Int, bottomPx: Int) {
+        fun setPreviewInsets(topPx: Int, bottomPx: Int, sidePx: Int = 0) {
             insetTopPx = topPx.coerceAtLeast(0); insetBottomPx = bottomPx.coerceAtLeast(0)
+            insetSidePx = sidePx.coerceAtLeast(0)
             recomputeCrop()
         }
         fun setEv(s: Int) { evSteps = s; resetPriorityLoop(); applyRepeating() }
@@ -670,11 +672,13 @@ class CameraGLView @JvmOverloads constructor(
             // switching plates cannot crop, resize or shift the preview.
             val regionH = (surfaceH - insetTopPx - insetBottomPx).coerceAtLeast(1)
             val ra = aspectShort.toFloat() / aspectLong.toFloat() // portrait width / height
-            var w = surfaceW
-            var h = (w / ra).toInt()
-            if (h > regionH) { h = regionH; w = (h * ra).toInt() }
+            // Frame width is fixed (screen minus 16dp margins); height is
+            // aspect-derived but capped to the region, image cover-cropped
+            // inside. Tall aspects never shrink into narrow side bars.
+            val w = (surfaceW - insetSidePx * 2).coerceAtLeast(1)
+            val h = (w / ra).toInt().coerceAtMost(regionH)
             cropW = w; cropH = h
-            cropX = (surfaceW - w) / 2
+            cropX = insetSidePx
             // glViewport origin is bottom-left: offset by the deck inset.
             cropY = insetBottomPx + (regionH - h) / 2
             recomputeCover()

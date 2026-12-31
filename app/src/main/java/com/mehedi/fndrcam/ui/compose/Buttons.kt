@@ -85,7 +85,7 @@ fun MatteSurface(
             scaleX = scale; scaleY = scale
             alpha = if (enabled) 1f else 0.38f
         }
-        .shadow(2.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+        .shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.85f), spotColor = Color.Black.copy(alpha = 0.9f))
         .clip(shape)
         .background(Brush.verticalGradient(face))
         .matteGrain(
@@ -93,7 +93,7 @@ fun MatteSurface(
             darkAlpha = if (primary) 0.018f else MatteTexture.GRAIN_DARK_ALPHA
         )
         .matteInnerEdge(shape, recessed = recessed || pressed, lightFace = primary)
-        .border(1.dp, borderColor, shape)
+        .border(0.8.dp, borderColor, shape)
     if (contentDescription != null) m = m.semantics { this.contentDescription = contentDescription }
     if (onClick != null) m = m.combinedClickable(
         interactionSource = interaction, indication = null, enabled = enabled,

@@ -38,8 +38,8 @@ object CamTokens {
     val DeckTop = Color(0xFF1B1B1B)         // reference phone-body charcoal
     val DeckBottom = Color(0xFF101010)
     val Surface = Color(0xFF1D1D1D)         // charcoal control face
-    val SurfaceTop = Color(0xFF242424)      // raised matte face, lit from above
-    val SurfaceBottom = Color(0xFF161616)
+    val SurfaceTop = Color(0xFF1F1F1F)      // raised matte face, lit from above
+    val SurfaceBottom = Color(0xFF111111)
     val SurfaceAlt = Color(0xFF222222)      // slightly raised charcoal
     val SurfacePressed = Color(0xFF121212)  // pressed / recessed charcoal
     val PressedTop = Color(0xFF101010)
@@ -48,8 +48,8 @@ object CamTokens {
     val TrackTop = Color(0xFF0D0D0D)        // recessed well: dark at top
     val TrackBottom = Color(0xFF191919)     // catches light at the bottom lip
     val Selected = Color(0xFF303030)        // tonal selected: lighter graphite, never a white block
-    val SelectedTop = Color(0xFF383838)     // raised graphite face, lit from above
-    val SelectedBottom = Color(0xFF282828)
+    val SelectedTop = Color(0xFF333333)     // raised graphite face, lit from above
+    val SelectedBottom = Color(0xFF232323)
     val SelectedBorder = Color(0xFF4A4A4A)  // selected hairline, one step lighter
     val TagTop = Color(0xFF2A2A2A)          // recessed AUTO tag face
     val TagBottom = Color(0xFF202020)
@@ -57,7 +57,7 @@ object CamTokens {
     val PrimaryTop = Color(0xFFF7F7F7)      // refined off-white: main CTA only (Save/Done)
     val PrimaryBottom = Color(0xFFE2E2E2)
     val PrimaryBorder = Color(0xFFCFCFCF)
-    val Border = Color(0xFF2E2E2E)          // thin subtle border
+    val Border = Color(0xFF272727)          // thin subtle border
     val BorderSubtle = Color(0xFF232323)    // hairline divider
     val Ink = Color(0xFFF5F5F5)             // primary text / active
     val Icon = Color(0xFFE8E8E8)            // thin line icons
@@ -72,7 +72,7 @@ object CamTokens {
     val Shutter = Color(0xFFF2F2F2)         // matte off-white shutter disc
     val ShutterHi = Color(0xFFFFFFFF)       // shutter radial highlight (upper left)
     val ShutterLo = Color(0xFFD6D6D6)       // shutter radial falloff (lower right)
-    val ShutterRing = Color(0xFF2A2A2A)     // dark ring around the shutter
+    val ShutterRing = Color(0xFF0A0A0A)     // dark ring around the shutter
     val Corner = 14.dp
     val PanelCorner = 20.dp
     val PillCorner = 999.dp
