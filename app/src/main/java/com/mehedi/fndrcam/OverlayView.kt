@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
@@ -31,11 +30,7 @@ class OverlayView @JvmOverloads constructor(
 
     private var aspectShort = 3
     private var aspectLong = 4
-    private var insetTopPx = 0
-    private var insetBottomPx = 0
-    private var insetSidePx = 0
     private val frame = RectF()
-    private val corners = Path()
 
     var grid = GRID_OFF
         set(value) { field = value; invalidate() }
@@ -67,20 +62,12 @@ class OverlayView @JvmOverloads constructor(
     private val jointPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val arcRect = RectF()
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
-    private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#050505") }
     private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(130, 237, 234, 228); strokeWidth = dp(1f); strokeCap = Paint.Cap.ROUND
     }
 
     fun setAspect(shortSide: Int, longSide: Int) {
         aspectShort = shortSide; aspectLong = longSide; invalidate()
-    }
-
-    /** Fixed preview-frame insets; identical maths to CameraGLView (PreviewFrame). */
-    fun setPreviewInsets(topPx: Int, bottomPx: Int, sidePx: Int = 0) {
-        insetTopPx = topPx.coerceAtLeast(0); insetBottomPx = bottomPx.coerceAtLeast(0)
-        insetSidePx = sidePx.coerceAtLeast(0)
-        invalidate()
     }
 
     /** The visible camera frame in this view's coordinates. */
@@ -121,14 +108,12 @@ class OverlayView @JvmOverloads constructor(
 
     private fun computeFrame() {
         if (width == 0 || height == 0) return
-        // Same fixed region as the GL crop: between top bar and fixed deck.
-        val regionH = (height - insetTopPx - insetBottomPx).coerceAtLeast(1).toFloat()
-        val ra = aspectShort.toFloat() / aspectLong.toFloat()
-        // Identical to GL: fixed frame width, capped height, cover crop.
-        val w = (width - insetSidePx * 2).coerceAtLeast(1).toFloat()
-        val h = (w / ra).coerceAtMost(regionH)
-        val l = insetSidePx.toFloat()
-        val t = insetTopPx + (regionH - h) / 2f
+        // Identical to GL: largest true-aspect frame centred in the
+        // whole display; outside it is full-screen preview fill.
+        val (w, h) = PreviewFrame.frameSize(
+            width.toFloat(), height.toFloat(), aspectShort, aspectLong)
+        val l = (width - w) / 2f
+        val t = (height - h) / 2f
         frame.set(l, t, l + w, t + h)
     }
 
@@ -200,13 +185,6 @@ class OverlayView @JvmOverloads constructor(
 
         Borders.draw(canvas, frame.left, frame.top, frame.width(), frame.height(), border)
 
-        // rounded frame corners, inset on the matte black deck like the reference design
-        val rad = dp(28f)
-        corners.reset()
-        corners.fillType = Path.FillType.EVEN_ODD
-        corners.addRect(frame, Path.Direction.CW)
-        corners.addRoundRect(frame, rad, rad, Path.Direction.CW)
-        canvas.drawPath(corners, mask)
     }
 
     private fun lines(canvas: Canvas, at: FloatArray) {

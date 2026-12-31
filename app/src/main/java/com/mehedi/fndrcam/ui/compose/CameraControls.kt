@@ -30,6 +30,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
 import com.mehedi.fndrcam.PreviewFrame
@@ -108,9 +111,34 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             if (expanded != null) { delay(2000); expanded = null }
         }
         BoxWithConstraints(modifier.fillMaxSize()) {
-            // Fixed deck height on every plate/mode: preview frame never moves.
-            val deckHeight = PreviewFrame.deckHeightDp(maxHeight.value).dp
-            Column(Modifier.fillMaxSize()) {
+            // Full screen: preview runs behind top pills and deck.
+            // Controls keep clear of notch/status (top) and gesture bar
+            // (bottom); bars are hidden, so these are usually cutout /
+            // gesture insets only.
+            val density = LocalDensity.current
+            val topInset = with(density) {
+                maxOf(WindowInsets.statusBars.getTop(density),
+                    WindowInsets.displayCutout.getTop(density)).toDp()
+            }
+            val bottomInset = with(density) {
+                WindowInsets.navigationBars.getBottom(density).toDp()
+            }
+            // Deck height on every plate/mode: at least the exact content
+            // height (PreviewFrame.DECK_CONTENT_DP) plus the gesture inset,
+            // so the SS/EV pills at the deck's top edge can never be
+            // squeezed or clipped. The deck is anchored to the bottom of
+            // the screen (not laid out in a Column under the top bar), so
+            // top inset + top bar can never steal height from it either;
+            // if content is taller (slider panel) the deck grows upward.
+            val deckHeight = PreviewFrame.deckHeightDp(maxHeight.value).dp + bottomInset
+            // Actual measured deck height: the focal strip and overlays sit
+            // above THIS, so they are fully clear of the deck at any
+            // aspect ratio, inset, or deck content height.
+            var measuredDeckHeight by remember { mutableStateOf<Dp?>(null) }
+            val effectiveDeckHeight = measuredDeckHeight ?: deckHeight
+            Box(Modifier.fillMaxSize()) {
+              Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                Spacer(Modifier.height(topInset))
                 AnimatedVisibility(!state.clean, enter = fadeIn(), exit = fadeOut()) {
                     CameraTopBar(
                         flashMode = state.flashMode, flashEnabled = state.flashEnabled,
@@ -128,14 +156,24 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                         onFocusToggle = actions.onFocusToggle
                     )
                 }
-                Spacer(Modifier.weight(1f))
-                // Kept matte deck (reference UI), fixed height on every
-                // plate/mode so the preview frame never moves. Pro features
-                // (plates/profiles/modes) live in quick settings; the deck
-                // look never changes.
-                Column(Modifier.fillMaxWidth().height(deckHeight)
+              }
+                // Kept matte deck (reference UI) on every plate/mode. Pro
+                // features (plates/profiles/modes) live in quick settings;
+                // the deck look never changes.
+                // Original solid matte deck, unchanged; anchored to the
+                // bottom edge in full screen, content padded clear of the
+                // gesture bar by bottomInset. heightIn(min = ...) instead
+                // of a fixed height: the deck wraps its content and grows
+                // upward when taller (slider panel), so no row — SS/EV
+                // pills included — is ever clipped at the deck edge.
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .heightIn(min = deckHeight)
+                    .onSizeChanged {
+                        measuredDeckHeight = with(density) { it.height.toDp() }
+                    }
                     .background(Color(0xFF060606))
-                    .padding(horizontal = 16.dp)) {
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = bottomInset)) {
                     if (!state.clean) {
                         Spacer(Modifier.height(12.dp))
                         if (state.slider != null) {
@@ -248,19 +286,25 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                                 }
                             }
                         }
+                        // Bottom pad matching the 12dp top pad, so the
+                        // last row is never flush with / clipped by the
+                        // deck's bottom edge (part of DECK_CONTENT_DP).
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
             }
-            // Focal pill inside the preview bottom, centred, clear of edges.
+            // Focal pill inside the preview bottom, centred, fully clear
+            // above the actual (measured) deck top edge — never cropped
+            // by the deck at any aspect ratio or gesture inset.
             if (!state.clean) {
                 Box(Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = deckHeight + 14.dp)) {
+                    .padding(bottom = effectiveDeckHeight + 14.dp)) {
                     FocalStrip(state.zoomStops, state.zoomCur, actions.onZoomStop,
                         actions.onZoomSwipe)
                 }
                 if (state.recording) {
                     Row(Modifier.align(Alignment.TopCenter)
-                        .padding(top = 72.dp)
+                        .padding(top = 72.dp + topInset)
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xE6111111))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -279,7 +323,7 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             if (!state.clean && (state.showLooks || state.recording ||
                     (state.plateLabel == "ADV" && state.waveform.isNotEmpty()))) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(horizontal = 14.dp).padding(bottom = deckHeight + 8.dp)
+                    .padding(horizontal = 14.dp).padding(bottom = effectiveDeckHeight + 8.dp)
                     .matteDeck().padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (state.recording) {
@@ -303,7 +347,7 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             AnimatedVisibility(
                 showQuick && !state.clean, enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopStart)
-                    .padding(start = 14.dp, top = 72.dp).zIndex(40f)
+                    .padding(start = 14.dp, top = 72.dp + topInset).zIndex(40f)
             ) {
                 QuickSettingsPanel(state, actions, onAllSettings = { showQuick = false; actions.onSettings() })
             }
@@ -311,7 +355,8 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             if (state.clean) {
                 MatteIconButton(
                     CamIcons.Expand, "Exit clean view", actions.onClean,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(14.dp).zIndex(40f),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .padding(end = 14.dp, top = 14.dp + topInset).zIndex(40f),
                     width = 48.dp, height = 48.dp, active = true
                 )
             }

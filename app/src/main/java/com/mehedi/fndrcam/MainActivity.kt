@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var slot = Slot.EXPOSURE
     private var dialKind = Dial.EV
     private var cleanUi = false
+    private var systemTopPx = 0
     private var sessionShots = 0
     private var customSlot = 0                 // 0 = C1, 1 = C2
 
@@ -304,7 +305,15 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
-        SystemBars.fit(this, b.root)
+        SystemBars.fullScreen(this, b.root) { topPx, bottomPx ->
+            systemTopPx = topPx
+            // recipe editor sits at the very bottom: keep its keys clear
+            // of the gesture bar (Compose deck pads itself the same way)
+            val pad = (8f * resources.displayMetrics.density).toInt()
+            b.editorPanel.setPadding(b.editorPanel.paddingLeft, b.editorPanel.paddingTop,
+                b.editorPanel.paddingRight, pad + bottomPx)
+            b.overlay.post { positionFrameOverlays() }
+        }
         onBackPressedDispatcher.addCallback(this, backCallback)
         prefs = getSharedPreferences("ckmra", MODE_PRIVATE)
         loadPrefs()
@@ -481,7 +490,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             requestPermission.launch(Manifest.permission.CAMERA)
         }
-        applyPreviewFrame()
+        SystemBars.hideBars(this)
         orientationListener?.let { if (it.canDetectOrientation()) it.enable() }
         loadLatestThumb()
         updateShotsLeft()
@@ -1770,20 +1779,8 @@ class MainActivity : AppCompatActivity() {
         b.rawChip.alpha = if (caps?.rawAvailable == false) 0.45f else 1f
     }
 
-    /** Fixed preview frame: top-bar + fixed deck insets, plate-independent. */
-    private fun applyPreviewFrame() {
-        val dm = resources.displayMetrics
-        val screenDp = dm.heightPixels / dm.density
-        val topPx = (PreviewFrame.TOP_BAR_DP * dm.density).toInt()
-        val bottomPx = (PreviewFrame.deckHeightDp(screenDp) * dm.density).toInt()
-        val sidePx = (PreviewFrame.SIDE_MARGIN_DP * dm.density).toInt()
-        b.cameraView.setPreviewInsets(topPx, bottomPx, sidePx)
-        b.overlay.setPreviewInsets(topPx, bottomPx, sidePx)
-    }
-
     private fun applyAspect() {
         val (_, long, short) = aspects[aspectIdx]
-        applyPreviewFrame()
         b.cameraView.setAspect(short, long)
         b.overlay.setAspect(short, long)
         b.overlay.hideFocus()
@@ -1796,12 +1793,18 @@ class MainActivity : AppCompatActivity() {
         val f = b.overlay.frameRect()
         if (f.isEmpty) return
         val h = b.overlay.height.toFloat()
-        // the format pill lives in the top bar now; frame badges track the visible frame
+        // Frame badges track the visible frame, but never slide under the
+        // top pills / notch on tall aspects (16:9, XPAN) whose frame top
+        // reaches the top of the display. Margins (12dp top) are in layout.
+        val dm = resources.displayMetrics
+        val minTop = systemTopPx + (PreviewFrame.TOP_BAR_DP * dm.density) -
+            (12f * dm.density)
+        val badgeTop = maxOf(f.top, minTop)
         b.statusBox.translationX = f.left
-        b.statusBox.translationY = f.top
-        b.afBadge.translationY = f.top
+        b.statusBox.translationY = badgeTop
+        b.afBadge.translationY = badgeTop
         b.meBadge.translationX = -(b.overlay.width - f.right)
-        b.meBadge.translationY = f.top
+        b.meBadge.translationY = badgeTop
         b.zoomRow.translationY = -(h - f.bottom)
     }
 

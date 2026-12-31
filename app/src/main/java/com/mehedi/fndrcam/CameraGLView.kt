@@ -146,10 +146,6 @@ class CameraGLView @JvmOverloads constructor(
     fun forgetLut(source: String) = queueEvent { renderer.forgetLut(source) }
     /** Portrait viewfinder shape: short side x long side (e.g. 3 x 4). */
     fun setAspect(shortSide: Int, longSide: Int) = queueEvent { renderer.setAspect(shortSide, longSide) }
-    /** Fixed preview-frame insets (top bar / fixed-height deck). Plate-independent:
-     *  switching Action Plates never moves or crops the preview. See PreviewFrame. */
-    fun setPreviewInsets(topPx: Int, bottomPx: Int, sidePx: Int = 0) =
-        queueEvent { renderer.setPreviewInsets(topPx, bottomPx, sidePx) }
     fun setEvSteps(steps: Int) = queueEvent { renderer.setEv(steps) }
 
     /**
@@ -279,6 +275,7 @@ class CameraGLView @JvmOverloads constructor(
         private var uGhostP = 0
         private var uGhostRect = 0
         private var uMeP = 0
+        private var uDim = 0
         private var ghostParams = MeParams()
         private var ghostTex = 0
         private var ghostBmp: Bitmap? = null
@@ -309,11 +306,10 @@ class CameraGLView @JvmOverloads constructor(
         private var cropY = 0
         private var cropW = 0
         private var cropH = 0
-        private var insetTopPx = 0
-        private var insetBottomPx = 0
-        private var insetSidePx = 0
         private var scaleX = 1f
         private var scaleY = 1f
+        private var bgScaleX = 1f
+        private var bgScaleY = 1f
 
         private val quadVertices = floatBuf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
         private val quadTex = floatBuf(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
@@ -428,11 +424,6 @@ class CameraGLView @JvmOverloads constructor(
         // ---------- setters ----------
         fun setAspect(shortSide: Int, longSide: Int) {
             aspectShort = shortSide; aspectLong = longSide; recomputeCrop()
-        }
-        fun setPreviewInsets(topPx: Int, bottomPx: Int, sidePx: Int = 0) {
-            insetTopPx = topPx.coerceAtLeast(0); insetBottomPx = bottomPx.coerceAtLeast(0)
-            insetSidePx = sidePx.coerceAtLeast(0)
-            recomputeCrop()
         }
         fun setEv(s: Int) { evSteps = s; resetPriorityLoop(); applyRepeating() }
 
@@ -616,6 +607,7 @@ class CameraGLView @JvmOverloads constructor(
             uGhostP = GLES20.glGetUniformLocation(program, "uGhostP")
             uGhostRect = GLES20.glGetUniformLocation(program, "uGhostRect")
             uMeP = GLES20.glGetUniformLocation(program, "uMeP")
+            uDim = GLES20.glGetUniformLocation(program, "uDim")
 
             blurProgram = buildProgram(BLUR_VERT, BLUR_FRAG)
             bPos = GLES20.glGetAttribLocation(blurProgram, "aPosition")
@@ -667,32 +659,36 @@ class CameraGLView @JvmOverloads constructor(
 
         private fun recomputeCrop() {
             if (surfaceW == 0 || surfaceH == 0) return
-            // Frame lives in the fixed region between top bar and fixed-height
-            // deck (PreviewFrame). Plate/mode never change these insets, so
-            // switching plates cannot crop, resize or shift the preview.
-            val regionH = (surfaceH - insetTopPx - insetBottomPx).coerceAtLeast(1)
-            val ra = aspectShort.toFloat() / aspectLong.toFloat() // portrait width / height
-            // Frame width is fixed (screen minus 16dp margins); height is
-            // aspect-derived but capped to the region, image cover-cropped
-            // inside. Tall aspects never shrink into narrow side bars.
-            val w = (surfaceW - insetSidePx * 2).coerceAtLeast(1)
-            val h = (w / ra).toInt().coerceAtMost(regionH)
-            cropW = w; cropH = h
-            cropX = insetSidePx
-            // glViewport origin is bottom-left: offset by the deck inset.
-            cropY = insetBottomPx + (regionH - h) / 2
+            // Full screen: the capture frame is the largest true-aspect
+            // rectangle centred in the whole display (PreviewFrame). The
+            // area outside it is filled by a full-brightness cover of the same
+            // preview (drawn first in onDrawFrame), never black bars.
+            // Plate/mode never change the frame.
+            val (fw, fh) = PreviewFrame.frameSize(
+                surfaceW.toFloat(), surfaceH.toFloat(), aspectShort, aspectLong)
+            cropW = fw.toInt().coerceAtLeast(1); cropH = fh.toInt().coerceAtLeast(1)
+            cropX = (surfaceW - cropW) / 2
+            // glViewport origin is bottom-left; frame is centred, so the
+            // bottom offset equals the top offset.
+            cropY = (surfaceH - cropH) / 2
             recomputeCover()
         }
 
         /** The upright preview is portrait when the sensor is mounted sideways (almost every phone). */
         private fun portraitContent() = sensorOrientation % 180 != 0
 
-        private fun recomputeCover() {
+        private fun coverScale(w: Int, h: Int): Pair<Float, Float> {
             val landscape = previewSize.width.toFloat() / previewSize.height.toFloat()
             val contentAspect = if (portraitContent()) 1f / landscape else landscape
-            val regionAspect = (if (cropH != 0) cropW.toFloat() / cropH.toFloat() else 1f) / desqueeze.coerceAtLeast(0.5f)
+            val regionAspect = (if (h != 0) w.toFloat() / h.toFloat() else 1f) /
+                desqueeze.coerceAtLeast(0.5f)
             val ratio = contentAspect / regionAspect
-            if (ratio > 1f) { scaleX = 1f / ratio; scaleY = 1f } else { scaleX = 1f; scaleY = ratio }
+            return if (ratio > 1f) (1f / ratio) to 1f else 1f to ratio
+        }
+
+        private fun recomputeCover() {
+            val (sx, sy) = coverScale(cropW, cropH); scaleX = sx; scaleY = sy
+            val (bx, by) = coverScale(surfaceW, surfaceH); bgScaleX = bx; bgScaleY = by
         }
 
         fun setGhost(bmp: Bitmap?, params: MeParams, frames: Int) {
@@ -736,7 +732,9 @@ class CameraGLView @JvmOverloads constructor(
             return t
         }
 
-        private fun drawQuad(lut: Int, mix: Float, effects: Boolean, blurTex: Int = 0, ghost: Boolean = true) {
+        private fun drawQuad(lut: Int, mix: Float, effects: Boolean, blurTex: Int = 0,
+                             ghost: Boolean = true, dim: Float = 1f,
+                             sx: Float = scaleX, sy: Float = scaleY) {
             GLES20.glUseProgram(program)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
@@ -793,7 +791,8 @@ class CameraGLView @JvmOverloads constructor(
                 GLES20.glUniform4f(uGhostP, 0f, 0f, 0f, 0f)
             }
             GLES20.glUniformMatrix4fv(uStMatrix, 1, false, stMatrix, 0)
-            GLES20.glUniform2f(uScale, scaleX, scaleY)
+            GLES20.glUniform2f(uScale, sx, sy)
+            GLES20.glUniform1f(uDim, dim)
 
             GLES20.glEnableVertexAttribArray(aPosition)
             GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 0, quadVertices)
@@ -843,6 +842,13 @@ class CameraGLView @JvmOverloads constructor(
             GLES20.glClearColor(0f, 0f, 0f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             if (cropW == 0 || cropH == 0) return
+            // Full-bleed cover fill at full brightness, so the area
+            // outside the capture frame (behind top pills and deck) is
+            // live preview, not black bars. Same LUT, no peaking/zebra/ghost.
+            if (cropW < surfaceW || cropH < surfaceH) {
+                drawQuad(lut, mix, effects = false, ghost = false, dim = 1f,
+                    sx = bgScaleX, sy = bgScaleY)
+            }
             GLES20.glViewport(cropX, cropY, cropW, cropH)
             drawQuad(lut, mix, effects = true, blurTex = blurred)
         }
@@ -2143,6 +2149,7 @@ class CameraGLView @JvmOverloads constructor(
                 uniform vec4 uGhostP;     // mode (0 = off), frames already shot, mirror, -
                 uniform vec4 uGhostRect;  // crop of the ghost: offset xy, size zw
                 uniform vec4 uMeP;        // silhouette threshold, edge softness, invert, strength
+                uniform float uDim;       // brightness scale, 1 = full (kept for fill pass)
                 varying vec2 vUv;
                 vec3 screen(vec3 a, vec3 b) { return vec3(1.0) - (vec3(1.0) - a) * (vec3(1.0) - b); }
                 vec3 applyLut(vec3 color) {
@@ -2225,7 +2232,7 @@ class CameraGLView @JvmOverloads constructor(
                         float e = abs(l - r) + abs(u - d);
                         if (e > 0.22) col = mix(col, vec3(0.843, 0.098, 0.129), 0.9);
                     }
-                    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+                    gl_FragColor = vec4(clamp(col, 0.0, 1.0) * uDim, 1.0);
                 }
             """
         }
