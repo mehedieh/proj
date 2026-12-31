@@ -26,4 +26,26 @@
         android:textSize="9sp"
         android:text="RAW"
         android:visibility="gone" />
+    <ImageView
+        android:id="@+id/playBadge"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_gravity="center"
+        android:src="@drawable/ic_play_badge"
+        android:contentDescription="Video"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/durationBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="5dp"
+        android:background="@drawable/timer_chip"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="2dp"
+        android:fontFamily="@font/inter_medium"
+        android:textColor="#FFFFFFFF"
+        android:textSize="9sp"
+        android:visibility="gone" />
 </FrameLayout>

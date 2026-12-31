@@ -15,6 +15,30 @@ object MediaRepo {
 
     fun photos(ctx: Context, limit: Int = 0, withDng: Boolean = false): List<Uri> = items(ctx, limit, withDng).map { it.first }
 
+    data class VideoItem(val uri: Uri, val durationMs: Long, val width: Int, val height: Int)
+
+    /** App videos (Movies/CKMRA, plus older Movies/FndrCam), newest first. */
+    fun videos(ctx: Context, limit: Int = 0): List<VideoItem> {
+        val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val path = MediaStore.Video.Media.RELATIVE_PATH
+        val sel = "($path LIKE ? OR $path LIKE ?)"
+        val args = arrayOf("Movies/CKMRA%", "Movies/FndrCam%")
+        val order = "${MediaStore.Video.Media.DATE_ADDED} DESC, ${MediaStore.Video.Media._ID} DESC"
+        val cols = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.WIDTH, MediaStore.Video.Media.HEIGHT)
+        val out = ArrayList<VideoItem>()
+        try {
+            ctx.contentResolver.query(base, cols, sel, args, order)?.use { c ->
+                while (c.moveToNext()) {
+                    out.add(VideoItem(ContentUris.withAppendedId(base, c.getLong(0)),
+                        c.getLong(1), c.getInt(2), c.getInt(3)))
+                    if (limit > 0 && out.size >= limit) break
+                }
+            }
+        } catch (e: Exception) { e.printStackTrace() }
+        return out
+    }
+
     /** (uri, isDng) pairs. */
     fun items(ctx: Context, limit: Int = 0, withDng: Boolean = true): List<Pair<Uri, Boolean>> {
         val base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI

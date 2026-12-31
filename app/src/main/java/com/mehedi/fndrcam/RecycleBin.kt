@@ -108,7 +108,8 @@ object RecycleBin {
             if (e.dateTaken > 0) put(MediaStore.Images.Media.DATE_TAKEN, e.dateTaken)
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
-        val uri = try { cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) } catch (x: Exception) { null } ?: return null
+        val collection = if (e.mime.startsWith("video/")) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val uri = try { cr.insert(collection, values) } catch (x: Exception) { null } ?: return null
         return try {
             cr.openOutputStream(uri)?.use { out -> src.inputStream().use { it.copyTo(out, 1 shl 16) } }
                 ?: throw IllegalStateException("no output")

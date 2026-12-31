@@ -53,6 +53,19 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
+    <VideoView
+        android:id="@+id/video"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"
+        android:contentDescription="Video. Tap to play or pause."
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/infoTop"
+        app:layout_constraintBottom_toTopOf="@id/infoBottom"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
     <!-- exposure strip under the photo, like a film edge -->
     <TextView
         android:id="@+id/infoBottom"

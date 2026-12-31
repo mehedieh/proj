@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.View
+import android.widget.MediaController
 import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +32,7 @@ class ViewerActivity : AppCompatActivity() {
     private var index = -1
     private var loadGen = 0
     private var binId: String? = null
+    private var isVideo = false
     private val io = Executors.newSingleThreadExecutor()
 
     private val deleteConsent = registerForActivityResult(
@@ -55,6 +58,8 @@ class ViewerActivity : AppCompatActivity() {
         val u = intent.getStringExtra("uri")?.let { Uri.parse(it) }
         if (u == null) { finish(); return }
         uri = u
+        isVideo = intent.getBooleanExtra("isVideo", false) ||
+            (contentResolver.getType(u)?.startsWith("video/") == true)
 
         b.backButton.setOnClickListener { finish() }
         // buttons always act on the photo currently shown
@@ -75,13 +80,35 @@ class ViewerActivity : AppCompatActivity() {
         }
         b.deleteButton.setOnClickListener { uri?.let { confirmDelete(it) } }
 
-        // swipe left / right through the roll
-        b.image.onSwipe = { dir -> slide(dir) }
-        io.execute {
-            val list = MediaRepo.items(this)
-            runOnUiThread { roll = list; index = list.indexOfFirst { it.first == uri } }
+        if (isVideo) {
+            b.image.visibility = View.GONE
+            b.video.visibility = View.VISIBLE
+            b.editButton.visibility = View.GONE
+            b.cropButton.visibility = View.GONE
+            b.backButton.text = "‹ VIDEOS"
+            val mc = MediaController(this)
+            mc.setAnchorView(b.video)
+            b.video.setMediaController(mc)
+            b.video.setVideoURI(u)
+            b.video.setOnPreparedListener { it.isLooping = true; b.video.start() }
+            b.video.setOnClickListener { if (b.video.isPlaying) b.video.pause() else b.video.start() }
+            io.execute {
+                val v = MediaRepo.videos(this).firstOrNull { it.uri == u }
+                runOnUiThread {
+                    b.infoTop.text = "VIDEO"
+                    b.infoTopRight.text = if (v != null && v.width > 0) "${v.width}×${v.height}" else ""
+                    b.infoBottom.text = if (v != null) formatDuration(v.durationMs) else ""
+                }
+            }
+        } else {
+            // swipe left / right through the roll
+            b.image.onSwipe = { dir -> slide(dir) }
+            io.execute {
+                val list = MediaRepo.items(this)
+                runOnUiThread { roll = list; index = list.indexOfFirst { it.first == uri } }
+            }
+            load(u, 0)
         }
-        load(u, 0)
     }
 
     /** Shows the next (+1) or previous (-1) photo with a slide. False when there is none. */
@@ -122,7 +149,13 @@ class ViewerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        if (isVideo && b.video.isPlaying) b.video.pause()
+    }
+
     override fun onDestroy() {
+        if (isVideo) b.video.stopPlayback()
         io.shutdownNow()
         super.onDestroy()
     }
@@ -189,11 +222,11 @@ class ViewerActivity : AppCompatActivity() {
 
     private fun share(u: Uri) {
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
+            type = contentResolver.getType(u) ?: if (isVideo) "video/mp4" else "image/jpeg"
             putExtra(Intent.EXTRA_STREAM, u)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startActivity(Intent.createChooser(send, "Share photo"))
+        startActivity(Intent.createChooser(send, if (isVideo) "Share video" else "Share photo"))
     }
 
     private fun confirmDelete(u: Uri) {
@@ -253,5 +286,11 @@ class ViewerActivity : AppCompatActivity() {
         binId?.let { id -> io.execute { RecycleBin.discard(this, id) } }
         binId = null
         Toast.makeText(this, "Can't delete this photo", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val total = (ms / 1000).coerceAtLeast(0)
+        val h = total / 3600; val m = (total % 3600) / 60; val sec = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
     }
 }
