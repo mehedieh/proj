@@ -102,13 +102,17 @@ class GalleryActivity : AppCompatActivity() {
     private fun paintTabs() {
         b.photosTab.setBackgroundResource(if (videosTab) 0 else R.drawable.seg_active)
         b.videosTab.setBackgroundResource(if (videosTab) R.drawable.seg_active else 0)
-        b.photosTab.setTextColor(if (videosTab) 0xFF9A9A9A.toInt() else 0xFFFFFFFF.toInt())
-        b.videosTab.setTextColor(if (videosTab) 0xFFFFFFFF.toInt() else 0xFF9A9A9A.toInt())
+        val active = 0xFFFFFFFF.toInt()
+        val inactive = 0xFF9A9A9A.toInt()
+        b.photosTabLabel.setTextColor(if (videosTab) inactive else active)
+        b.videosTabLabel.setTextColor(if (videosTab) active else inactive)
+        b.photosTabIcon.setColorFilter(if (videosTab) inactive else active)
+        b.videosTabIcon.setColorFilter(if (videosTab) active else inactive)
     }
 
     private fun refreshHeader() {
-        b.photosTab.text = "PHOTOS · ${photos.size}"
-        b.videosTab.text = "VIDEOS · ${videos.size}"
+        b.photosTabLabel.text = "PHOTOS · ${photos.size}"
+        b.videosTabLabel.text = "VIDEOS · ${videos.size}"
         b.empty.text = if (videosTab) "NO VIDEOS YET\nRecord one with the VIDEO switch" else "NO PHOTOS YET"
         b.empty.gravity = android.view.Gravity.CENTER
         b.empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
