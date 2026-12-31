@@ -1,5 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="14dp" />
-    <solid android:color="#FF0E4A3A" />
-</shape>
+<!-- warm yellow film-recipe card, like the sample's Portra 400 card -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="16dp" />
+            <gradient android:angle="270" android:startColor="#FFE9BE4F" android:endColor="#FFD9A93B" />
+            <stroke android:width="1dp" android:color="#FFB98A24" />
+        </shape>
+    </item>
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="16dp" />
+            <gradient android:angle="270" android:startColor="#FFF7DC8A" android:endColor="#FFE9BE4F" />
+            <stroke android:width="2dp" android:color="#FFFFFFFF" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="16dp" />
+            <gradient android:angle="270" android:startColor="#FFF7DC8A" android:endColor="#FFE9BE4F" />
+            <stroke android:width="1dp" android:color="#FFD9A93B" />
+        </shape>
+    </item>
+</selector>
