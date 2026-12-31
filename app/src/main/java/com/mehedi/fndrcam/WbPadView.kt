@@ -3,6 +3,8 @@ package com.mehedi.fndrcam
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
@@ -103,7 +105,13 @@ class WbPadView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         canvas.save()
         canvas.clipPath(clip)
+        panel.shader = LinearGradient(0f, rect.top, 0f, rect.bottom,
+            Color.parseColor("#2E2913"), Color.parseColor("#1E1A0C"), Shader.TileMode.CLAMP)
         canvas.drawRect(rect, panel)
+        panel.shader = LinearGradient(0f, rect.top, 0f, rect.top + rect.height() * 0.4f,
+            Color.argb(36, 255, 246, 220), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawRect(rect, panel)
+        panel.shader = null
         canvas.restore()
 
         val pad = 18f * density
@@ -114,8 +122,17 @@ class WbPadView @JvmOverloads constructor(
         val k = kelvin
         canvas.drawText(if (k == null) "AUTO" else "${k}k", rect.right - pad, rect.top + 40f * density, valuePaint)
 
-        // thin track with end labels
+        // recessed slider groove with end labels
         val y = trackY()
+        val groove = Paint(Paint.ANTI_ALIAS_FLAG)
+        groove.shader = LinearGradient(0f, y - 7f * density, 0f, y + 7f * density,
+            Color.rgb(10, 9, 4), Color.rgb(38, 34, 16), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(RectF(trackLeft() - 8f * density, y - 7f * density,
+            trackRight() + 8f * density, y + 7f * density), 7f * density, 7f * density, groove)
+        groove.shader = null
+        groove.color = Color.argb(52, 233, 206, 140); groove.strokeWidth = 1f * density
+        canvas.drawLine(trackLeft() - 4f * density, y + 6.5f * density,
+            trackRight() + 4f * density, y + 6.5f * density, groove)
         canvas.drawLine(trackLeft(), y, trackRight(), y, trackPaint)
         for (i in 0..12) {
             val x = trackLeft() + (trackRight() - trackLeft()) * i / 12f
@@ -129,8 +146,18 @@ class WbPadView @JvmOverloads constructor(
         // crosshair thumb; vertical offset shows tint
         val kx = if (k == null) (trackLeft() + trackRight()) / 2f else xFor(k)
         val ky = if (k == null) y else yFor(tint)
+        // raised thumb disc under the crosshair
+        val thumb = Paint(Paint.ANTI_ALIAS_FLAG)
+        thumb.shader = android.graphics.RadialGradient(kx - 4f * density, ky - 5f * density,
+            15f * density, Color.rgb(58, 52, 30), Color.rgb(24, 21, 10), Shader.TileMode.CLAMP)
+        thumb.setShadowLayer(3f * density, 0f, 1.5f * density, Color.argb(170, 0, 0, 0))
+        canvas.drawCircle(kx, ky, 12f * density, thumb)
+        thumb.clearShadowLayer(); thumb.shader = null
+        thumb.style = Paint.Style.STROKE; thumb.strokeWidth = 1f * density
+        thumb.color = Color.argb(80, 233, 206, 140)
+        canvas.drawCircle(kx, ky, 12f * density, thumb)
         crossPaint.alpha = if (k == null) 110 else 255
-        val arm = 11f * density
+        val arm = 8f * density
         canvas.drawLine(kx - arm, ky, kx + arm, ky, crossPaint)
         canvas.drawLine(kx, ky - arm * 0.62f, kx, ky + arm * 0.62f, crossPaint)
     }

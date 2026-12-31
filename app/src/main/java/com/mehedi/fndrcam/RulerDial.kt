@@ -3,7 +3,10 @@ package com.mehedi.fndrcam
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
@@ -247,7 +250,19 @@ class RulerDial @JvmOverloads constructor(
             canvas.drawText(text, cx, 17f * density, readoutPaint)
         }
 
-        // ticks, fading out towards the edges
+        // recessed band the ruler sits in: dark top inner shadow, faint bottom highlight
+        val band = Paint(Paint.ANTI_ALIAS_FLAG)
+        val bandTop = top - 2f * density
+        val bandBot = tickBase + 3f * density
+        band.shader = LinearGradient(0f, bandTop, 0f, bandBot,
+            Color.rgb(8, 8, 8), Color.rgb(23, 23, 23), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(RectF(2f * density, bandTop, w - 2f * density, bandBot),
+            10f * density, 10f * density, band)
+        band.shader = null
+        band.color = Color.argb(42, 255, 250, 238); band.strokeWidth = 1f * density
+        canvas.drawLine(8f * density, bandBot - 0.5f * density, w - 8f * density, bandBot - 0.5f * density, band)
+
+        // ticks, fading out towards the edges (engraved: dark offset under each light tick)
         val first = ((offset - cx) / spacing).toInt() - 1
         val last = ((offset + cx) / spacing).toInt() + 1
         val maxLen = (tickBase - top) * 0.75f
@@ -258,7 +273,10 @@ class RulerDial @JvmOverloads constructor(
             val fade = (1f - d * d).coerceIn(0f, 1f)
             val major = majorOf(i)
             val len = if (major != null) maxLen else maxLen * 0.5f
-            tickPaint.alpha = ((if (dimmed) 80 else 190) * fade).toInt()
+            val a = ((if (dimmed) 80 else 190) * fade).toInt()
+            tickPaint.color = Color.BLACK; tickPaint.alpha = (a * 0.75f).toInt()
+            canvas.drawLine(x, tickBase - len + 1f * density, x, tickBase + 1f * density, tickPaint)
+            tickPaint.color = Color.parseColor("#EDEAE4"); tickPaint.alpha = a
             canvas.drawLine(x, tickBase - len, x, tickBase, tickPaint)
             if (showLabels && major != null && major.isNotEmpty()) {
                 labelPaint.alpha = ((if (dimmed) 90 else 170) * fade).toInt()

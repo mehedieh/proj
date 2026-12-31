@@ -8,6 +8,7 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -124,6 +125,10 @@ class MatteDrawable(private val ctx: Context, private val shape: Int, private va
         set(v) { field = v; invalidateSelf() }
     var pressedFill = false
         set(v) { field = v; invalidateSelf() }
+    /** Recessed well (toggle tracks, grooves): dark inner shadow, faint bottom highlight. */
+    var recessed = false
+        set(v) { field = v; invalidateSelf() }
+    private var alphaFactor = 255
     /** Insets the visible shape inside the touch target (44dp circle in a 48dp view). */
     var insetPx = 0f
 
@@ -149,27 +154,51 @@ class MatteDrawable(private val ctx: Context, private val shape: Int, private va
             }
             else -> { val r = MatteTokens.dp(ctx, radiusDp); path.addRoundRect(rect, r, r, Path.Direction.CW) }
         }
-        if (selectedFill) {
-            fill.color = MatteTokens.white(MatteTokens.SELECTED_ALPHA)
-        } else {
-            val translucent = MatteTokens.translucent(ctx)
-            val base = if (translucent) MatteTokens.FILL else MatteTokens.FILL_FALLBACK
-            var a = if (translucent) MatteTokens.FILL_ALPHA else MatteTokens.FILL_ALPHA_FALLBACK
-            if (pressedFill || MatteTokens.boost) a = max(a, MatteTokens.FILL_ALPHA_BOOST)
-            fill.color = Color.argb((a * 255).toInt(), Color.red(base), Color.green(base), Color.blue(base))
+        // tactile surface: vertical gradient, top highlight, bottom shade;
+        // pressed inverts the gradient (pressed-in), recessed is a dark well,
+        // selected is the pale film-yellow raised segment.
+        val translucent = MatteTokens.translucent(ctx)
+        var a = if (translucent) MatteTokens.FILL_ALPHA else MatteTokens.FILL_ALPHA_FALLBACK
+        if (pressedFill || MatteTokens.boost) a = max(a, MatteTokens.FILL_ALPHA_BOOST)
+        fun c(r: Int, g: Int, bl: Int, alpha: Float = a) =
+            Color.argb((alpha * 255).toInt(), r, g, bl)
+        val (topC, botC) = when {
+            selectedFill && pressedFill -> c(0xDD, 0xBE, 0x7C, 0.97f) to c(0xE9, 0xCE, 0x8C, 0.97f)
+            selectedFill -> c(0xF4, 0xDE, 0xA6, 0.97f) to c(0xE2, 0xC3, 0x7E, 0.97f)
+            recessed -> c(0x0A, 0x0A, 0x0A, 0.96f) to c(0x17, 0x17, 0x17, 0.96f)
+            pressedFill -> c(0x10, 0x10, 0x10) to c(0x1C, 0x1C, 0x1C)
+            shape == CIRCLE -> c(0x2C, 0x2C, 0x2C) to c(0x15, 0x15, 0x15)
+            else -> c(0x25, 0x25, 0x25) to c(0x14, 0x14, 0x14)
         }
+        fill.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, topC, botC, Shader.TileMode.CLAMP)
+        fill.alpha = alphaFactor
         canvas.drawPath(path, fill)
+        fill.shader = null
         noise.alpha = (MatteTokens.NOISE_ALPHA * 255).toInt().coerceAtLeast(4)
         canvas.drawPath(path, noise)
-        edge.strokeWidth = hair
-        edge.color = if (selectedFill) MatteTokens.ink(0.08f) else MatteTokens.white(MatteTokens.HAIRLINE_ALPHA)
         canvas.save()
         canvas.clipPath(path)
+        // top rim light (or inner shadow when recessed/pressed) + bottom shade/highlight
+        val rimH = max(hair * 6f, rect.height() * 0.38f)
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        rimPaint.shader = LinearGradient(0f, rect.top, 0f, rect.top + rimH,
+            if (recessed || pressedFill) Color.argb(120, 0, 0, 0)
+            else if (selectedFill) Color.argb(90, 255, 252, 240)
+            else Color.argb(46, 255, 250, 238),
+            Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawRect(rect.left, rect.top, rect.right, rect.top + rimH, rimPaint)
+        rimPaint.shader = LinearGradient(0f, rect.bottom - rimH, 0f, rect.bottom,
+            Color.TRANSPARENT,
+            if (recessed) Color.argb(40, 255, 250, 238) else Color.argb(90, 0, 0, 0),
+            Shader.TileMode.CLAMP)
+        canvas.drawRect(rect.left, rect.bottom - rimH, rect.right, rect.bottom, rimPaint)
+        edge.strokeWidth = hair
+        edge.color = if (selectedFill) MatteTokens.ink(0.10f) else MatteTokens.white(MatteTokens.HAIRLINE_ALPHA)
         canvas.drawPath(path, edge) // stroke centred on the edge, clipped = inner hairline
         canvas.restore()
     }
 
-    override fun setAlpha(alpha: Int) { fill.alpha = alpha; invalidateSelf() }
+    override fun setAlpha(alpha: Int) { alphaFactor = alpha; fill.alpha = alpha; invalidateSelf() }
     override fun setColorFilter(colorFilter: ColorFilter?) {}
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
@@ -368,7 +397,7 @@ class MatteSegmentedControl @JvmOverloads constructor(ctx: Context, attrs: Attri
     var selectedIndex = 0
         private set
     private val items = ArrayList<TextView>()
-    private val bg = MatteDrawable(ctx, MatteDrawable.PILL)
+    private val bg = MatteDrawable(ctx, MatteDrawable.PILL).apply { recessed = true }
 
     init {
         orientation = HORIZONTAL

@@ -3,7 +3,10 @@ package com.mehedi.fndrcam
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
@@ -69,6 +72,15 @@ class RecipeSlider @JvmOverloads constructor(
         canvas.drawText(value.toString(), width.toFloat(), cy + 4f * density, valuePaint)
         val x0 = labelW
         val x1 = width - valueW - 6f * density
+        // recessed groove behind the ticks
+        val groove = Paint(Paint.ANTI_ALIAS_FLAG)
+        groove.shader = LinearGradient(0f, cy - 10f * density, 0f, cy + 10f * density,
+            Color.rgb(8, 8, 8), Color.rgb(23, 23, 23), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(RectF(x0 - 8f * density, cy - 10f * density, x1 + 8f * density, cy + 10f * density),
+            10f * density, 10f * density, groove)
+        groove.shader = null
+        groove.color = Color.argb(42, 255, 250, 238); groove.strokeWidth = 1f * density
+        canvas.drawLine(x0 - 4f * density, cy + 9.5f * density, x1 + 4f * density, cy + 9.5f * density, groove)
         val on = (value / 100f * (ticks - 1)).roundToInt()
         for (i in 0 until ticks) {
             val x = x0 + (x1 - x0) * i / (ticks - 1)
@@ -78,9 +90,20 @@ class RecipeSlider @JvmOverloads constructor(
                 i < on -> Color.argb(200, 237, 234, 228)
                 else -> Color.argb(56, 237, 234, 228)
             }
-            val len = if (active) 11f * density else 7f * density
+            val len = if (active) 8f * density else 6f * density
             canvas.drawLine(x, cy - len, x, cy + len, tick)
         }
+        // raised thumb at the value, pale marker line
+        val vx = x0 + (x1 - x0) * on / (ticks - 1)
+        val thumb = Paint(Paint.ANTI_ALIAS_FLAG)
+        thumb.shader = LinearGradient(0f, cy - 11f * density, 0f, cy + 11f * density,
+            Color.rgb(52, 52, 52), Color.rgb(18, 18, 18), Shader.TileMode.CLAMP)
+        thumb.setShadowLayer(3f * density, 0f, 1.5f * density, Color.argb(160, 0, 0, 0))
+        canvas.drawRoundRect(RectF(vx - 5f * density, cy - 11f * density, vx + 5f * density, cy + 11f * density),
+            5f * density, 5f * density, thumb)
+        thumb.shader = null; thumb.clearShadowLayer()
+        thumb.color = accent; thumb.strokeWidth = 1.6f * density; thumb.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(vx, cy - 5.5f * density, vx, cy + 5.5f * density, thumb)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

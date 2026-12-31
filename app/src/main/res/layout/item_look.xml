@@ -8,6 +8,7 @@
     android:layout_marginHorizontal="4dp"
     android:layout_marginVertical="4dp"
     android:background="@drawable/look_card"
+    android:elevation="3dp"
     android:clickable="true"
     android:focusable="true">
 

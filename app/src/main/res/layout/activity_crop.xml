@@ -94,8 +94,9 @@
                 android:layout_marginHorizontal="8dp"
                 android:max="900"
                 android:progress="450"
-                android:progressTint="#E9CE8C"
-                android:thumbTint="#E9CE8C"
+                android:progressDrawable="@drawable/slider_track"
+                android:thumb="@drawable/slider_thumb"
+                android:splitTrack="false"
                 android:contentDescription="Straighten angle, minus 45 to plus 45 degrees" />
 
             <TextView

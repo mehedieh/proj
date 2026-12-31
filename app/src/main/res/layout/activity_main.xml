@@ -32,6 +32,7 @@
                 android:layout_width="46dp"
                 android:layout_height="46dp"
                 android:background="@drawable/key_bg"
+                android:elevation="4dp"
                 android:scaleType="center"
                 android:src="@drawable/ic_flash_off"
                 android:clickable="true"
@@ -68,7 +69,8 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingHorizontal="10dp"
-                android:background="@drawable/pill_glass">
+                android:background="@drawable/pill_glass"
+                android:elevation="2dp">
 
                 <TextView android:id="@+id/rawChip" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
                     android:paddingHorizontal="4dp" android:fontFamily="sans-serif-medium" android:textSize="12sp" android:text="JPG"
@@ -259,7 +261,8 @@
                     android:gravity="center_vertical"
                     android:paddingStart="16dp"
                     android:paddingEnd="10dp"
-                    android:background="@drawable/card_dark">
+                    android:background="@drawable/card_dark"
+                    android:elevation="4dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -273,7 +276,7 @@
                             android:background="?android:attr/selectableItemBackgroundBorderless"
                             android:contentDescription="Exposure compensation">
                             <ImageView android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/ic_ev"
-                                android:imageTint="#FF9A968E" android:importantForAccessibility="no" />
+                                android:tint="#FF9A968E" android:importantForAccessibility="no" />
                             <TextView android:id="@+id/evValue" style="@style/ExpLine" android:layout_marginStart="5dp" android:text="0.0" />
                             <TextView android:id="@+id/evLabel" style="@style/ExpLineDim" android:layout_marginStart="3dp" android:text="EV" />
                         </LinearLayout>
@@ -303,7 +306,7 @@
                             android:background="?android:attr/selectableItemBackgroundBorderless"
                             android:contentDescription="White balance">
                             <ImageView android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/ic_wb"
-                                android:imageTint="#FF9A968E" android:importantForAccessibility="no" />
+                                android:tint="#FF9A968E" android:importantForAccessibility="no" />
                             <TextView android:id="@+id/wbValue" style="@style/ExpLine" android:layout_marginStart="5dp" android:text="AUTO" />
                             <TextView android:id="@+id/awbText" style="@style/ExpLineDim" android:layout_marginStart="4dp" android:textSize="10sp" android:text="AWB" />
                         </LinearLayout>
@@ -349,6 +352,7 @@
                     android:layout_height="match_parent"
                     android:layout_marginStart="8dp"
                     android:background="@drawable/key_bg"
+                    android:elevation="4dp"
                     android:gravity="center"
                     android:drawableTop="@drawable/ic_timer"
                     android:drawablePadding="2dp"
@@ -481,6 +485,7 @@
                 android:orientation="vertical"
                 android:gravity="center"
                 android:background="@drawable/cell_bg"
+                android:elevation="2dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="Custom settings C1 and C2. Tap to switch, long-press to save.">
@@ -522,6 +527,7 @@
                 android:layout_height="68dp"
                 android:clickable="true"
                 android:focusable="true"
+                android:elevation="3dp"
                 android:contentDescription="Gallery">
 
                 <ImageView
@@ -553,6 +559,7 @@
                 android:layout_height="78dp"
                 android:layout_marginHorizontal="16dp"
                 android:background="@drawable/shutter_ring2"
+                android:elevation="6dp"
                 android:contentDescription="Shutter"
                 android:clickable="true"
                 android:focusable="true">
@@ -562,7 +569,8 @@
                     android:layout_width="66dp"
                     android:layout_height="66dp"
                     android:layout_gravity="center"
-                    android:background="@drawable/shutter_face" />
+                    android:background="@drawable/shutter_face"
+                    android:duplicateParentState="true" />
 
                 <View
                     android:id="@+id/shutterDot"
@@ -579,6 +587,7 @@
                 android:layout_height="64dp"
                 android:layout_weight="1"
                 android:background="@drawable/look_chip"
+                android:elevation="5dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="Film recipe. Tap to choose, long-press to edit.">

@@ -3,6 +3,7 @@ package com.mehedi.fndrcam.editor.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -124,8 +125,18 @@ class EditSlider @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         valuePaint.color = if (changed) MatteTokens.white(0.95f) else MatteTokens.white(MatteTokens.SECONDARY_ALPHA)
         canvas.drawText(format(value), width - paddingRight.toFloat(), rowY, valuePaint)
 
-        // ruler ticks
+        // recessed groove the ticks sit in: dark top inner shadow, faint bottom highlight
         val ty = 46f * d
+        val groove = Paint(Paint.ANTI_ALIAS_FLAG)
+        groove.shader = LinearGradient(0f, ty - 11f * d, 0f, ty + 11f * d,
+            Color.rgb(8, 8, 8), Color.rgb(24, 24, 24), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(trackL - 6f * d, ty - 11f * d, trackR + 6f * d, ty + 11f * d,
+            11f * d, 11f * d, groove)
+        groove.shader = null
+        groove.color = Color.argb(46, 255, 250, 238)
+        groove.strokeWidth = 1f * d
+        canvas.drawLine(trackL - 2f * d, ty + 10.5f * d, trackR + 2f * d, ty + 10.5f * d, groove)
+        // ruler ticks (engraved: dark offset under the light tick)
         val n = 41
         val zero = if (min < 0f && max > 0f) 0f else min
         val zx = xOf(zero); val vx = xOf(value)
@@ -135,16 +146,30 @@ class EditSlider @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             val inFill = tx in min(zx, vx)..max(zx, vx)
             tick.color = if (inFill && changed) MatteTokens.white(0.95f) else MatteTokens.white(if (major) 0.45f else 0.22f)
             val h = if (major) 7f * d else 4.5f * d
+            val engrave = tick.alpha
+            tick.color = Color.argb(140, 0, 0, 0)
+            canvas.drawLine(tx, ty - h + 1f * d, tx, ty + h + 1f * d, tick)
+            tick.color = if (inFill && changed) MatteTokens.white(0.95f) else MatteTokens.white(if (major) 0.45f else 0.22f)
+            tick.alpha = engrave
             canvas.drawLine(tx, ty - h, tx, ty + h, tick)
         }
         if (changed) {
             fill.color = MatteTokens.white(0.95f)
             canvas.drawLine(zx, ty, vx, ty, fill)
         }
-        // pill thumb
-        val tw = 8f * d; val th = 22f * d
+        // raised pill thumb: gradient face, soft shadow, pale marker line
+        val tw = 10f * d; val th = 24f * d
+        thumbFill.shader = LinearGradient(0f, ty - th / 2, 0f, ty + th / 2,
+            Color.rgb(52, 52, 52), Color.rgb(18, 18, 18), Shader.TileMode.CLAMP)
+        thumbFill.setShadowLayer(3f * d, 0f, 1.5f * d, Color.argb(160, 0, 0, 0))
         canvas.drawRoundRect(vx - tw / 2, ty - th / 2, vx + tw / 2, ty + th / 2, tw / 2, tw / 2, thumbFill)
+        thumbFill.shader = null; thumbFill.clearShadowLayer()
+        thumbEdge.color = Color.argb(70, 255, 250, 238)
         canvas.drawRoundRect(vx - tw / 2, ty - th / 2, vx + tw / 2, ty + th / 2, tw / 2, tw / 2, thumbEdge)
+        val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = MatteTokens.accent; strokeWidth = 1.6f * d; strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(vx, ty - 6f * d, vx, ty + 6f * d, marker)
     }
 
     private val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
