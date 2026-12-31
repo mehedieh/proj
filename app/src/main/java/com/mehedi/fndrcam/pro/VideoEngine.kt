@@ -344,7 +344,7 @@ object VideoCapabilities {
                     try {
                         val video: MediaCodecInfo.VideoCapabilities? =
                             info.getCapabilitiesForType(config.codec.mimeType).videoCapabilities
-                        val supported: Boolean = video?.isSizeAndRateSupported(
+                        val supported: Boolean = video?.areSizeAndRateSupported(
                             config.width, config.height, config.fps.toDouble(),
                         ) ?: false
                         supported
