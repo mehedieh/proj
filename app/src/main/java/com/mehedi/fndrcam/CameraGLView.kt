@@ -127,9 +127,6 @@ class CameraGLView @JvmOverloads constructor(
     /** 64-bin luma histogram of the graded preview, and the light-meter offset in EV. */
     var onHistogram: ((IntArray, Float) -> Unit)? = null
         set(value) { field = value; renderer.onHistogram = value }
-    /** 64-bin R/G/B histograms of the same metered frame as [onHistogram]. */
-    var onRgbHistogram: ((r: IntArray, g: IntArray, b: IntArray) -> Unit)? = null
-        set(value) { field = value; renderer.onRgbHistogram = value }
     var onThumb: ((Bitmap) -> Unit)? = null
         set(value) { field = value; renderer.onThumb = value }
 
@@ -205,28 +202,8 @@ class CameraGLView @JvmOverloads constructor(
     fun setGhost(ghost: Bitmap?, params: MeParams, frames: Int) = queueEvent { renderer.setGhost(ghost, params, frames) }
     fun setFlash(mode: Flash) = queueEvent { renderer.setFlash(mode) }
     fun setPeaking(on: Boolean) = queueEvent { renderer.peaking = on }
-    /**
-     * Focus-peaking sensitivity, 0..1 (0.5 = the historical fixed threshold).
-     * Higher shows weaker edges. Independent of [setPeaking] on/off.
-     */
-    fun setPeakingSensitivity(sensitivity: Float) =
-        queueEvent { renderer.peakingSensitivity = sensitivity.coerceIn(0f, 1f) }
-    val peakingSensitivity: Float get() = renderer.peakingSensitivity
     fun setZebra(on: Boolean) = queueEvent { renderer.zebra = on }
-    /** Combined clipping warning: highlight (red) + shadow (blue). Sets both halves. */
-    fun setClipping(on: Boolean) = queueEvent {
-        renderer.clipHighlight = on; renderer.clipShadow = on; renderer.clipping = on
-    }
-    /** Highlight clipping warning only (red where luma > 0.98). */
-    fun setClipHighlight(on: Boolean) = queueEvent {
-        renderer.clipHighlight = on; renderer.clipping = on || renderer.clipShadow
-    }
-    /** Shadow clipping warning only (blue where luma < 0.02). */
-    fun setClipShadow(on: Boolean) = queueEvent {
-        renderer.clipShadow = on; renderer.clipping = on || renderer.clipHighlight
-    }
-    val clipHighlight: Boolean get() = renderer.clipHighlight
-    val clipShadow: Boolean get() = renderer.clipShadow
+    fun setClipping(on: Boolean) = queueEvent { renderer.clipping = on }
     fun setDesqueeze(f: Float) = queueEvent { renderer.desqueeze = f; renderer.recomputeCropPublic() }
     fun setVideoSurface(s: android.view.Surface?, fps: Int) = queueEvent { renderer.setVideoSurface(s, fps) }
     var onMonitors: ((FloatArray, Float, Float) -> Unit)?
@@ -254,7 +231,6 @@ class CameraGLView @JvmOverloads constructor(
         var onCameraError: ((String) -> Unit)? = null
         var onMeter: ((Meter) -> Unit)? = null
         var onHistogram: ((IntArray, Float) -> Unit)? = null
-        var onRgbHistogram: ((IntArray, IntArray, IntArray) -> Unit)? = null
         var onThumb: ((Bitmap) -> Unit)? = null
 
         // ---------- GL ----------
@@ -267,12 +243,8 @@ class CameraGLView @JvmOverloads constructor(
         @Volatile var lookSource: String? = "asset:natural_lut.png"
         @Volatile var fx = FxParams()
         @Volatile var peaking = false
-        @Volatile var peakingSensitivity = 0.5f
         @Volatile var zebra = false
-        /** Legacy combined flag, kept in sync: clipHighlight || clipShadow. */
         @Volatile var clipping = false
-        @Volatile var clipHighlight = false
-        @Volatile var clipShadow = false
         @Volatile var desqueeze = 1f
         @Volatile var videoSurface: Surface? = null
         @Volatile var videoFps = 30
@@ -294,10 +266,8 @@ class CameraGLView @JvmOverloads constructor(
         private var uUseLut = 0
         private var uLutMix = 0
         private var uPeak = 0
-        private var uPeakThreshold = 0
         private var uZebra = 0
-        private var uClipHi = 0
-        private var uClipLo = 0
+        private var uClip = 0
         private var uTexel = 0
         private var uFx1 = 0
         private var uFx2 = 0
@@ -352,9 +322,6 @@ class CameraGLView @JvmOverloads constructor(
         private val meterSize = 64
         private val meterBuf: ByteBuffer = ByteBuffer.allocateDirect(64 * 64 * 4).order(ByteOrder.nativeOrder())
         private val hist = IntArray(64)
-        private val histR = IntArray(64)
-        private val histG = IntArray(64)
-        private val histB = IntArray(64)
         private var frameNo = 0L
 
         // ---------- camera ----------
@@ -636,10 +603,8 @@ class CameraGLView @JvmOverloads constructor(
             uUseLut = GLES20.glGetUniformLocation(program, "uUseLut")
             uLutMix = GLES20.glGetUniformLocation(program, "uLutMix")
             uPeak = GLES20.glGetUniformLocation(program, "uPeak")
-            uPeakThreshold = GLES20.glGetUniformLocation(program, "uPeakThreshold")
             uZebra = GLES20.glGetUniformLocation(program, "uZebra")
-            uClipHi = GLES20.glGetUniformLocation(program, "uClipHi")
-            uClipLo = GLES20.glGetUniformLocation(program, "uClipLo")
+            uClip = GLES20.glGetUniformLocation(program, "uClip")
             uTexel = GLES20.glGetUniformLocation(program, "uTexel")
             uFx1 = GLES20.glGetUniformLocation(program, "uFx1")
             uFx2 = GLES20.glGetUniformLocation(program, "uFx2")
@@ -785,11 +750,8 @@ class CameraGLView @JvmOverloads constructor(
             GLES20.glUniform1f(uUseLut, if (useLut) 1f else 0f)
             GLES20.glUniform1f(uLutMix, mix.coerceIn(0f, 1f))
             GLES20.glUniform1f(uPeak, if (effects && peaking) 1f else 0f)
-            GLES20.glUniform1f(uPeakThreshold,
-                com.mehedi.fndrcam.pro.LumaMonitors.peakingThresholdForSensitivity(peakingSensitivity))
             GLES20.glUniform1f(uZebra, if (effects && zebra) 1f else 0f)
-            GLES20.glUniform1f(uClipHi, if (effects && clipHighlight) 1f else 0f)
-            GLES20.glUniform1f(uClipLo, if (effects && clipShadow) 1f else 0f)
+            GLES20.glUniform1f(uClip, if (effects && clipping) 1f else 0f)
             GLES20.glUniform2f(uTexel, 1.5f / previewSize.width, 1.5f / previewSize.height)
             val f = fx
             if (effects) {
@@ -993,7 +955,6 @@ class CameraGLView @JvmOverloads constructor(
             GLES20.glReadPixels(0, 0, n, n, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, meterBuf)
             meterBuf.rewind()
             java.util.Arrays.fill(hist, 0)
-            java.util.Arrays.fill(histR, 0); java.util.Arrays.fill(histG, 0); java.util.Arrays.fill(histB, 0)
             val wave = FloatArray(32); var clipHi = 0; var clipLo = 0
             var sumLin = 0.0
             val count = n * n
@@ -1004,7 +965,6 @@ class CameraGLView @JvmOverloads constructor(
                 meterBuf.get()
                 val y = (r * 77 + g * 150 + b * 29) shr 8
                 hist[y shr 2]++
-                histR[r shr 2]++; histG[g shr 2]++; histB[b shr 2]++
                 val col = (i % n) * 32 / n
                 if (y / 255f > wave[col]) wave[col] = y / 255f
                 if (y >= 250) clipHi++; if (y <= 5) clipLo++
@@ -1018,7 +978,6 @@ class CameraGLView @JvmOverloads constructor(
             if (manualActive() && (isoManual == null) != (shutterManual == null)) priorityStep(meanLin, targetLin)
             if (frameNo % 8L == 0L) {
                 onHistogram?.invoke(hist.copyOf(), offsetEv)
-                onRgbHistogram?.invoke(histR.copyOf(), histG.copyOf(), histB.copyOf())
                 onMonitors?.invoke(wave, clipHi * 100f / count, clipLo * 100f / count)
             }
         }
@@ -2171,10 +2130,8 @@ class CameraGLView @JvmOverloads constructor(
                 uniform float uUseLut;
                 uniform float uLutMix;
                 uniform float uPeak;
-                uniform float uPeakThreshold;
                 uniform float uZebra;
-                uniform float uClipHi;
-                uniform float uClipLo;
+                uniform float uClip;
                 uniform vec2 uTexel;
                 uniform vec4 uFx1;   // blur, bloom, halation, vignette
                 uniform vec4 uFx2;   // grain, grain cell (px), grain blur, has blur texture
@@ -2255,10 +2212,10 @@ class CameraGLView @JvmOverloads constructor(
                         float s = mod(floor((gl_FragCoord.x + gl_FragCoord.y) / 7.0), 2.0);
                         col = mix(col, vec3(0.0), s * 0.8);
                     }
-                    if (uClipHi > 0.5 || uClipLo > 0.5) {
+                    if (uClip > 0.5) {
                         float lc = luma(col);
-                        if (uClipHi > 0.5 && lc > 0.98) col = vec3(0.9, 0.15, 0.1);
-                        else if (uClipLo > 0.5 && lc < 0.02) col = vec3(0.1, 0.3, 0.9);
+                        if (lc > 0.98) col = vec3(0.9, 0.15, 0.1);
+                        else if (lc < 0.02) col = vec3(0.1, 0.3, 0.9);
                     }
                     if (uPeak > 0.5) {
                         float l = luma(texture2D(uCameraTex, vTexCoord + vec2(uTexel.x, 0.0)).rgb);
@@ -2266,10 +2223,7 @@ class CameraGLView @JvmOverloads constructor(
                         float u = luma(texture2D(uCameraTex, vTexCoord + vec2(0.0, uTexel.y)).rgb);
                         float d = luma(texture2D(uCameraTex, vTexCoord - vec2(0.0, uTexel.y)).rgb);
                         float e = abs(l - r) + abs(u - d);
-                        if (e > uPeakThreshold) {
-                            float a = clamp(0.55 + (e - uPeakThreshold) * 2.5, 0.55, 0.95);
-                            col = mix(col, vec3(0.843, 0.098, 0.129), a);
-                        }
+                        if (e > 0.22) col = mix(col, vec3(0.843, 0.098, 0.129), 0.9);
                     }
                     gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
                 }

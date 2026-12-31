@@ -2,12 +2,6 @@ package com.mehedi.fndrcam
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.RecoverableSecurityException
-import android.content.ContentUris
-import android.provider.MediaStore
-import android.widget.Toast
-import androidx.activity.result.IntentSenderRequest
-import com.mehedi.fndrcam.editor.ui.Sheets
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -28,98 +22,20 @@ import androidx.recyclerview.widget.RecyclerView
 import com.mehedi.fndrcam.databinding.ActivityGalleryBinding
 import java.util.concurrent.Executors
 
-/**
- * The photo roll including every format CKMRA saves — JPEG, HEIF (.heic),
- * TIFF and DNG — newest first. [MediaRepo.items] only returns JPEG+DNG, so
- * HEIF/TIFF captures were invisible in the gallery; this query (same folders,
- * Originals excluded) is what Gallery/Viewer use. Falls back to MediaRepo if
- * the query fails.
- */
-internal object GalleryRoll {
-    data class Entry(
-        val uri: Uri,
-        val isDng: Boolean,
-        val isVideo: Boolean,
-        val durationMs: Long = 0,
-        /** "RAW" / "HEIF" / "TIFF", or null for plain JPEG. */
-        val badge: String? = null,
-        val mime: String? = null,
-    )
-
-    private val PHOTO_MIMES = arrayOf(
-        "image/jpeg", "image/heic", "image/heif", "image/tiff", MediaRepo.DNG_MIME
-    )
-
-    fun badgeFor(mime: String?): String? = when (mime) {
-        MediaRepo.DNG_MIME -> "RAW"
-        "image/heic", "image/heif" -> "HEIF"
-        "image/tiff" -> "TIFF"
-        else -> null
-    }
-
-    fun photos(ctx: android.content.Context): List<Entry> {
-        val base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val path = MediaStore.Images.Media.RELATIVE_PATH
-        val mimeCol = MediaStore.Images.Media.MIME_TYPE
-        val inList = PHOTO_MIMES.joinToString(",") { "?" }
-        val sel = "($path LIKE ? OR $path LIKE ?) AND $path NOT LIKE ? AND $mimeCol IN ($inList)"
-        val args = arrayOf("Pictures/CKMRA%", "Pictures/FndrCam%",
-            "${PhotoProcessor.ORIGINALS}%") + PHOTO_MIMES
-        val order = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
-        return try {
-            val out = ArrayList<Entry>()
-            ctx.contentResolver.query(base, arrayOf(MediaStore.Images.Media._ID, mimeCol), sel, args, order)?.use { c ->
-                while (c.moveToNext()) {
-                    val mime = c.getString(1)
-                    out.add(Entry(
-                        uri = ContentUris.withAppendedId(base, c.getLong(0)),
-                        isDng = mime == MediaRepo.DNG_MIME,
-                        isVideo = false,
-                        badge = badgeFor(mime),
-                        mime = mime,
-                    ))
-                }
-            }
-            out
-        } catch (e: Exception) {
-            e.printStackTrace()
-            MediaRepo.items(ctx).map { (uri, isDng) ->
-                Entry(uri, isDng, false, badge = if (isDng) "RAW" else null)
-            }
-        }
-    }
-}
-
 class GalleryActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityGalleryBinding
-    private val photos = mutableListOf<GalleryRoll.Entry>()
-    private val videos = mutableListOf<GalleryRoll.Entry>()
+    private data class Entry(val uri: Uri, val isDng: Boolean, val isVideo: Boolean, val durationMs: Long = 0)
+    private val photos = mutableListOf<Entry>()
+    private val videos = mutableListOf<Entry>()
     private var videosTab = false
-    private val items: List<GalleryRoll.Entry> get() = if (videosTab) videos else photos
+    private val items: List<Entry> get() = if (videosTab) videos else photos
     private val io = Executors.newFixedThreadPool(3)
     private val cache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
     private val askPhotos = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { load() }
-
-    private var pendingDeleteUri: Uri? = null
-    private var pendingBinId: String? = null
-    private val deleteConsent = registerForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { r ->
-        if (r.resultCode == RESULT_OK) {
-            if (Build.VERSION.SDK_INT == 29) pendingDeleteUri?.let {
-                try { contentResolver.delete(it, null, null) } catch (_: Exception) {}
-            }
-            Toast.makeText(this, "Moved to bin · deleted for good in 6 h", Toast.LENGTH_SHORT).show()
-            load()
-        } else {
-            pendingBinId?.let { id -> io.execute { RecycleBin.discard(this, id) } }
-        }
-        pendingDeleteUri = null; pendingBinId = null
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -208,16 +124,16 @@ class GalleryActivity : AppCompatActivity() {
     @SuppressLint("NotifyDataSetChanged")
     private fun load() {
         io.execute {
-            val all = GalleryRoll.photos(this)
+            val all = MediaRepo.items(this)
             val vids = MediaRepo.videos(this)
             RecycleBin.purgeExpired(this)
             val binCount = RecycleBin.count(this)
             runOnUiThread {
                 b.binButton.text = if (binCount > 0) "BIN · $binCount" else "BIN"
                 photos.clear()
-                photos.addAll(all)
+                photos.addAll(all.map { Entry(it.first, it.second, false) })
                 videos.clear()
-                videos.addAll(vids.map { GalleryRoll.Entry(it.uri, false, true, it.durationMs) })
+                videos.addAll(vids.map { Entry(it.uri, false, true, it.durationMs) })
                 refreshHeader()
                 b.grid.adapter?.notifyDataSetChanged()
             }
@@ -239,8 +155,7 @@ class GalleryActivity : AppCompatActivity() {
             val uri = entry.uri
             val key = uri.toString()
             holder.img.tag = key
-            holder.badge.visibility = if (entry.badge != null) View.VISIBLE else View.GONE
-            holder.badge.text = entry.badge ?: ""
+            holder.badge.visibility = if (entry.isDng) View.VISIBLE else View.GONE
             holder.play.visibility = if (entry.isVideo) View.VISIBLE else View.GONE
             holder.duration.visibility = if (entry.isVideo) View.VISIBLE else View.GONE
             if (entry.isVideo) holder.duration.text = formatDuration(entry.durationMs)
@@ -263,71 +178,12 @@ class GalleryActivity : AppCompatActivity() {
                     }
                 }
             }
-            holder.box.contentDescription = when {
-                entry.isVideo -> "Video ${formatDuration(entry.durationMs)}"
-                entry.badge != null -> "${entry.badge} photo"
-                else -> "Photo"
-            }
+            holder.box.contentDescription = when { entry.isVideo -> "Video ${formatDuration(entry.durationMs)}"; entry.isDng -> "RAW photo"; else -> "Photo" }
             holder.box.setOnClickListener {
                 startActivity(Intent(this@GalleryActivity, ViewerActivity::class.java)
                     .putExtra("uri", key).putExtra("isVideo", entry.isVideo))
             }
-            // long-press: delete, always with confirmation (same bin flow as the viewer)
-            holder.box.setOnLongClickListener {
-                confirmDelete(entry)
-                true
-            }
         }
-    }
-
-    private fun confirmDelete(entry: GalleryRoll.Entry) {
-        Sheets.alert(this, "Move to bin?",
-            message = "You can restore it from the bin for 6 hours. After that it's deleted for good.",
-            positive = "Move to bin") { delete(entry.uri) }
-    }
-
-    /** Copies into the app's bin first, then removes from the gallery (consent if needed). */
-    private fun delete(u: Uri) {
-        io.execute {
-            val id = RecycleBin.stash(this, u)
-            runOnUiThread {
-                if (id == null) {
-                    Sheets.alert(this, "Couldn't copy to the bin",
-                        message = "Delete it permanently instead?",
-                        positive = "Delete") { removeFromGallery(u, null) }
-                } else removeFromGallery(u, id)
-            }
-        }
-    }
-
-    private fun removeFromGallery(u: Uri, binId: String?) {
-        try {
-            contentResolver.delete(u, null, null)
-            Toast.makeText(this,
-                if (binId != null) "Moved to bin · deleted for good in 6 h" else "Deleted",
-                Toast.LENGTH_SHORT).show()
-            load()
-        } catch (e: SecurityException) {
-            try {
-                val sender = when {
-                    Build.VERSION.SDK_INT >= 30 ->
-                        MediaStore.createDeleteRequest(contentResolver, listOf(u)).intentSender
-                    e is RecoverableSecurityException -> e.userAction.actionIntent.intentSender
-                    else -> null
-                }
-                if (sender != null) {
-                    pendingDeleteUri = u; pendingBinId = binId
-                    deleteConsent.launch(IntentSenderRequest.Builder(sender).build())
-                } else failDelete(binId)
-            } catch (_: Exception) {
-                failDelete(binId)
-            }
-        }
-    }
-
-    private fun failDelete(binId: String?) {
-        binId?.let { id -> io.execute { RecycleBin.discard(this, id) } }
-        Toast.makeText(this, "Can't delete this photo", Toast.LENGTH_SHORT).show()
     }
 
     private fun formatDuration(ms: Long): String {

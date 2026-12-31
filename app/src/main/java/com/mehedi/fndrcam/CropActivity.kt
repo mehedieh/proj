@@ -12,10 +12,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.exifinterface.media.ExifInterface
@@ -44,17 +41,6 @@ class CropActivity : AppCompatActivity() {
     private var geometry = Geometry()
     private var aspect = 0f
     private var updatingSlider = false
-    // 4:3 and 3:2 chips are added in code (the layout ships FREE/1:1/4:5/16:9)
-    private lateinit var aspect43: TextView
-    private lateinit var aspect32: TextView
-
-    companion object {
-        /** Crop ratios offered, label to w/h (0 = free). Saved as a separate copy. */
-        val RATIOS: List<Pair<String, Float>> = listOf(
-            "FREE" to 0f, "1:1" to 1f, "4:5" to 4f / 5f,
-            "4:3" to 4f / 3f, "3:2" to 3f / 2f, "16:9" to 16f / 9f,
-        )
-    }
 
     private data class Snapshot(val geometry: Geometry, val crop: RectF?, val aspect: Float)
     private val undoStack = ArrayDeque<Snapshot>()
@@ -73,11 +59,6 @@ class CropActivity : AppCompatActivity() {
         b.aspect11.setOnClickListener { setAspect(1f) }
         b.aspect45.setOnClickListener { setAspect(4f / 5f) }
         b.aspect169.setOnClickListener { setAspect(16f / 9f) }
-        aspect43 = ratioChip("4:3", "4 to 3 crop") { setAspect(4f / 3f) }
-        aspect32 = ratioChip("3:2", "3 to 2 crop") { setAspect(3f / 2f) }
-        // FREE 1:1 4:5 [4:3 3:2] 16:9
-        b.aspectBar.addView(aspect43, 3)
-        b.aspectBar.addView(aspect32, 4)
         b.rotateRight.setOnClickListener {
             val n = b.cropView.getCropNormalized()
             changeGeometry(geometry.rotateCw(), n?.let { Geometry.rectAfterRotateCw(it.left, it.top, it.right, it.bottom) }, snapshot())
@@ -131,21 +112,6 @@ class CropActivity : AppCompatActivity() {
         }
     }
 
-    /** A ratio chip matching the layout's AspectChip style. */
-    private fun ratioChip(label: String, description: String, onClick: () -> Unit): TextView {
-        val density = resources.displayMetrics.density
-        return TextView(this, null, 0, R.style.AspectChip).apply {
-            text = label
-            contentDescription = description
-            gravity = Gravity.CENTER
-            minHeight = (48 * density).toInt()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            setOnClickListener { onClick() }
-        }
-    }
-
     /** Upright full size + whether the stored pixels are already upright (EXIF orientation 1). */
     private fun readFullSize(u: Uri) {
         try {
@@ -163,17 +129,6 @@ class CropActivity : AppCompatActivity() {
                 orientation == ExifInterface.ORIENTATION_TRANSVERSE
             ) { val t = w; w = h; h = t }
             if (w > 0 && h > 0) { fullW = w; fullH = h }
-            if (fullW <= 0) {
-                // BitmapFactory cannot read HEIF/TIFF bounds: ask ImageDecoder for
-                // the header size and force the upright-decode save path.
-                var iw = 0; var ih = 0
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, u)) { d, info, _ ->
-                    iw = info.size.width; ih = info.size.height
-                    d.setTargetSize(1, 1)
-                    d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                }
-                if (iw > 0 && ih > 0) { fullW = iw; fullH = ih; exifNormal = false }
-            }
         } catch (e: Exception) {
             // fall back to the preview size; saving still works, just at preview resolution
         }
@@ -269,10 +224,7 @@ class CropActivity : AppCompatActivity() {
         val deg = geometry.straightenDeg
         b.straightenValue.text = if (deg == 0f) "0.0°" else String.format("%+.1f°", deg)
         b.undoButton.alpha = if (undoStack.isEmpty()) 0.35f else 1f
-        val chips = listOf(
-            b.aspectFree to 0f, b.aspect11 to 1f, b.aspect45 to 4f / 5f,
-            aspect43 to 4f / 3f, aspect32 to 3f / 2f, b.aspect169 to 16f / 9f
-        )
+        val chips = listOf(b.aspectFree to 0f, b.aspect11 to 1f, b.aspect45 to 4f / 5f, b.aspect169 to 16f / 9f)
         for ((chip, a) in chips) {
             val on = a == aspect
             chip.isSelected = on
@@ -325,7 +277,7 @@ class CropActivity : AppCompatActivity() {
                 null
             }
             runOnUiThread {
-                Toast.makeText(this, if (saved != null) "Saved as separate copy" else "Save failed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (saved != null) "Saved copy" else "Save failed", Toast.LENGTH_SHORT).show()
                 finish()
             }
         }
@@ -339,7 +291,7 @@ class CropActivity : AppCompatActivity() {
         val r = (n.right * ow).roundToInt().coerceIn(l + 1, ow)
         val btm = (n.bottom * oh).roundToInt().coerceIn(t + 1, oh)
 
-        if (g.isQuarterOnly && exifNormal) try {
+        if (g.isQuarterOnly && exifNormal) {
             // exact path: decode only the needed region of the original, transpose its pixels
             val corners = listOf(l to t, r to t, l to btm, r to btm)
                 .map { (x, y) -> g.inversePoint(fullW, fullH, x.toDouble(), y.toDouble()) }
@@ -369,9 +321,6 @@ class CropActivity : AppCompatActivity() {
             } finally {
                 region.recycle()
             }
-        } catch (e: Exception) {
-            // BitmapRegionDecoder cannot read HEIF/TIFF/DNG: fall through to the
-            // upright full decode below instead of failing the save.
         }
 
         // straighten (or a source whose stored pixels aren't upright): decode upright, then draw

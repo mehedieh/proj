@@ -120,9 +120,7 @@ class ToolsController(private val a: EditorActivity) {
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, a.dp(4), 0, a.dp(4)) }
         row.addView(Sheets.pill(a, R.drawable.ic_e_back, "Tools") { close() }.apply { contentDescription = "Back to tools" })
         row.addView(TextView(a).apply {
-            text = t.title; textSize = MatteTokens.TYPE_TITLE; typeface = MatteTokens.typefaceSemiBold(a)
-            letterSpacing = MatteTokens.TRACK_TIGHT; includeFontPadding = false
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            text = t.title; textSize = MatteTokens.TYPE_TITLE; typeface = MatteTokens.typefaceMedium(a)
             setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA)); gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(Sheets.pill(a, 0, "Done") { close() }.apply { (this as? com.mehedi.fndrcam.editor.ui.MattePill)?.isPrimary = true })
@@ -145,10 +143,7 @@ class ToolsController(private val a: EditorActivity) {
         }
         col.addView(TextView(a).apply {
             this.text = text; textSize = MatteTokens.TYPE_CAPTION
-            typeface = MatteTokens.typefaceSemiBold(a)
-            letterSpacing = MatteTokens.TRACK_LABEL; includeFontPadding = false
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, 0, 0, a.dp(4))
+            typeface = MatteTokens.typefaceMedium(a)
             setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA))
             gravity = Gravity.CENTER
         })

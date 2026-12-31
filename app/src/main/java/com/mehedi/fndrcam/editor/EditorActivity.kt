@@ -633,13 +633,10 @@ class EditorActivity : AppCompatActivity() {
 
     internal fun header(text: String): TextView = TextView(this).apply {
         this.text = text
-        textSize = MatteTokens.TYPE_CAPTION
-        typeface = MatteTokens.typefaceSemiBold(this@EditorActivity)
-        letterSpacing = MatteTokens.TRACK_CAPS
-        includeFontPadding = false
-        maxLines = 1
+        textSize = MatteTokens.TYPE_LABEL
+        typeface = MatteTokens.typefaceMedium(this@EditorActivity)
         setTextColor(MatteTokens.white(MatteTokens.SECONDARY_ALPHA))
-        setPadding(0, dp(16), 0, dp(4))
+        setPadding(0, dp(14), 0, dp(2))
     }
 
     /** A precision slider bound to one parameter. */
@@ -758,9 +755,7 @@ class EditorActivity : AppCompatActivity() {
         val sliders = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val dots = ArrayList<View>()
         val bandName = TextView(this).apply {
-            textSize = MatteTokens.TYPE_LABEL; typeface = MatteTokens.typefaceSemiBold(this@EditorActivity)
-            letterSpacing = MatteTokens.TRACK_LABEL; includeFontPadding = false; maxLines = 1
-            setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA)); setPadding(0, dp(8), 0, dp(4))
+            textSize = MatteTokens.TYPE_LABEL; setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA)); setPadding(0, dp(4), 0, 0)
         }
         fun dotBg(col: Int, on: Boolean) = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -887,26 +882,17 @@ class EditorActivity : AppCompatActivity() {
             row.addView(icon)
             val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
             texts.addView(TextView(this).apply {
-                text = t.title; textSize = MatteTokens.TYPE_BODY + 1; typeface = MatteTokens.typefaceSemiBold(this@EditorActivity)
-                letterSpacing = MatteTokens.TRACK_LABEL; includeFontPadding = false
-                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                text = t.title; textSize = MatteTokens.TYPE_BODY + 1; typeface = MatteTokens.typefaceMedium(this@EditorActivity)
                 setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA))
             })
             texts.addView(TextView(this).apply {
                 text = t.sub; textSize = MatteTokens.TYPE_LABEL
-                typeface = MatteTokens.typeface(this@EditorActivity)
-                letterSpacing = MatteTokens.TRACK_LABEL; includeFontPadding = false
-                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(0, dp(2), 0, 0)
                 setTextColor(MatteTokens.white(MatteTokens.SECONDARY_ALPHA))
             })
             row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(TextView(this).apply {
                 text = if (t.enabled) "›" else "—"
                 textSize = 18f
-                typeface = MatteTokens.typefaceMedium(this@EditorActivity)
-                includeFontPadding = false
-                setPadding(dp(8), 0, dp(4), 0)
                 setTextColor(MatteTokens.white(MatteTokens.SECONDARY_ALPHA))
             })
             c.addView(row)
@@ -937,10 +923,7 @@ class EditorActivity : AppCompatActivity() {
             steps.addView(TextView(this).apply {
                 text = (if (current) "●  " else "     ") + step.label
                 textSize = MatteTokens.TYPE_BODY
-                typeface = MatteTokens.typefaceMedium(this@EditorActivity)
-                letterSpacing = MatteTokens.TRACK_LABEL; includeFontPadding = false
-                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                minHeight = dp(48)
+                minHeight = dp(44)
                 gravity = Gravity.CENTER_VERTICAL
                 setTextColor(if (current) MatteTokens.accent else MatteTokens.white(if (i > history.index) 0.4f else 0.85f))
                 contentDescription = "Step ${i + 1}: ${step.label}" + if (current) ", current" else ""

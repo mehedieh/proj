@@ -28,7 +28,7 @@ class ViewerActivity : AppCompatActivity() {
     private lateinit var b: ActivityViewerBinding
     private var uri: Uri? = null
     /** The roll (same order as the gallery) for swiping. */
-    private var roll: List<GalleryRoll.Entry> = emptyList()
+    private var roll: List<Pair<Uri, Boolean>> = emptyList()
     private var index = -1
     private var loadGen = 0
     private var binId: String? = null
@@ -104,8 +104,8 @@ class ViewerActivity : AppCompatActivity() {
             // swipe left / right through the roll
             b.image.onSwipe = { dir -> slide(dir) }
             io.execute {
-                val list = GalleryRoll.photos(this)
-                runOnUiThread { roll = list; index = list.indexOfFirst { it.uri == uri } }
+                val list = MediaRepo.items(this)
+                runOnUiThread { roll = list; index = list.indexOfFirst { it.first == uri } }
             }
             load(u, 0)
         }
@@ -119,7 +119,7 @@ class ViewerActivity : AppCompatActivity() {
             return false
         }
         index = ni
-        val next = roll[ni].uri
+        val next = roll[ni].first
         val w = b.image.width.toFloat()
         b.image.animate().translationX(-dir * w).alpha(0f).setDuration(140).withEndAction {
             b.image.setImageDrawable(null)
@@ -135,38 +135,14 @@ class ViewerActivity : AppCompatActivity() {
         io.execute {
             val bmp = decodeForScreen(u)
             val info = readInfo(u)
-            val entry = roll.firstOrNull { it.uri == u }
-            val mime = entry?.mime ?: contentResolver.getType(u)
-            val badge = entry?.badge ?: GalleryRoll.badgeFor(mime)
-            // MediaStore+EXIF metadata fills gaps the EXIF strip cannot (HEIF/DNG
-            // often carry no readable EXIF: format, size, resolution, date).
-            val meta = try { com.mehedi.fndrcam.pro.GalleryMetaReader.read(this, u) } catch (_: Exception) { null }
+            val isDng = roll.firstOrNull { it.first == u }?.second ?: (contentResolver.getType(u) == MediaRepo.DNG_MIME)
             runOnUiThread {
                 if (gen != loadGen) return@runOnUiThread
                 if (bmp != null) b.image.setImageBitmap(bmp)
                 else Toast.makeText(this, "Could not open photo", Toast.LENGTH_SHORT).show()
-                val date = info.first.ifEmpty {
-                    meta?.dateTakenMs?.let {
-                        SimpleDateFormat("yyyy.MM.dd  HH:mm", Locale.US).format(java.util.Date(it))
-                    } ?: ""
-                }
-                b.infoTop.text = date
-                val formatLabel = when (badge) {
-                    "RAW" -> "RAW · DNG"
-                    "HEIF" -> "HEIF"
-                    "TIFF" -> "TIFF"
-                    else -> ""
-                }
-                b.infoTopRight.text = listOf(formatLabel, info.second.ifEmpty { meta?.look?.uppercase(Locale.US) ?: "" })
-                    .filter { it.isNotEmpty() }.joinToString("  ")
-                b.infoBottom.text = info.third.ifEmpty {
-                    listOfNotNull(
-                        meta?.resolutionLabel,
-                        meta?.megapixels?.let { String.format(Locale.US, "%.1fMP", it) },
-                        meta?.shootingLine?.takeIf { it.isNotEmpty() },
-                        meta?.sizeBytes?.let { formatBytes(it) },
-                    ).joinToString("   ")
-                }
+                b.infoTop.text = info.first
+                b.infoTopRight.text = if (isDng) listOf("RAW · DNG", info.second).filter { it.isNotEmpty() }.joinToString("  ") else info.second
+                b.infoBottom.text = info.third
                 if (dir != 0) b.image.animate().translationX(0f).alpha(1f).setDuration(160).start()
                 else { b.image.translationX = 0f; b.image.alpha = 1f }
             }
@@ -193,19 +169,7 @@ class ViewerActivity : AppCompatActivity() {
             if (s > 1f) decoder.setTargetSize((w / s).roundToInt(), (h / s).roundToInt())
         }
     } catch (e: Exception) {
-        // DNG/TIFF (and HEIF without a codec) may not decode directly:
-        // MediaStore's thumbnail (embedded preview for DNG) still shows the photo.
-        try {
-            contentResolver.loadThumbnail(u, android.util.Size(2048, 2048), null)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun formatBytes(bytes: Long): String = when {
-        bytes >= 1_000_000 -> String.format(Locale.US, "%.1f MB", bytes / 1_000_000.0)
-        bytes >= 1_000 -> String.format(Locale.US, "%.0f KB", bytes / 1_000.0)
-        else -> "$bytes B"
+        null
     }
 
     /** (date, look, exposure strip) from the photo's EXIF. */

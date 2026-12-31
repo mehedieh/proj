@@ -49,17 +49,14 @@ class EditSlider @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private val d = resources.displayMetrics.density
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_BODY); typeface = MatteTokens.typefaceMedium(ctx)
-        letterSpacing = MatteTokens.TRACK_LABEL
         color = MatteTokens.white(MatteTokens.CONTENT_ALPHA)
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_BODY); typeface = MatteTokens.typefaceSemiBold(ctx)
-        letterSpacing = MatteTokens.TRACK_LABEL
         textAlign = Paint.Align.RIGHT; fontFeatureSettings = "tnum"
     }
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_LABEL); typeface = MatteTokens.typefaceMedium(ctx)
-        color = MatteTokens.white(MatteTokens.SECONDARY_ALPHA)
+        textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_LABEL); color = MatteTokens.white(MatteTokens.SECONDARY_ALPHA)
     }
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.2f * d; strokeCap = Paint.Cap.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2.4f * d; strokeCap = Paint.Cap.ROUND }
@@ -410,9 +407,7 @@ class ColorWheelView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
     private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d; color = Color.WHITE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_CAPTION); typeface = MatteTokens.typefaceMedium(ctx)
-        letterSpacing = MatteTokens.TRACK_LABEL; fontFeatureSettings = "tnum"
-        color = MatteTokens.white(MatteTokens.SECONDARY_ALPHA)
+        textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_CAPTION); color = MatteTokens.white(MatteTokens.SECONDARY_ALPHA)
         textAlign = Paint.Align.CENTER
     }
     private var lastTap = 0L

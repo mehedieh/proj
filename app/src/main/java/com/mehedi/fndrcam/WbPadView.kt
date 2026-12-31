@@ -61,7 +61,7 @@ class WbPadView @JvmOverloads constructor(
         typeface = AppFonts.medium(context)
     }
     private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(165, 233, 206, 140); textSize = 11f * density
+        color = Color.argb(165, 233, 206, 140); textSize = 10.5f * density
         typeface = AppFonts.regular(context)
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -69,7 +69,7 @@ class WbPadView @JvmOverloads constructor(
         typeface = AppFonts.semiBold(context); fontFeatureSettings = "tnum"
     }
     private val endPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(140, 233, 206, 140); textSize = 10f * density
+        color = Color.argb(140, 233, 206, 140); textSize = 9.5f * density
         typeface = AppFonts.regular(context)
     }
 

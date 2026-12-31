@@ -112,19 +112,3 @@ Matte monochromatic identity: near-black background, charcoal panels, thin
 neutral borders, white shutter, Inter type. Orange marks only the active
 mode/profile; red marks only recording. Controls are circular or pill-shaped
 with tonal selected states — no translucency, blur, or glassmorphism.
-
-## UI update — interchangeable Action Plates
-
-The camera screen now renders the selected Action Plate as the actual lower camera control surface:
-
-- **PRO** — matte black professional deck with FVL and white-balance rings, live SS/EV/ISO readouts, gallery/profile controls, exposure-priority selector, shutter, and plate swap.
-- **MIN** — bronze physical-camera-inspired deck with central shutter and side readouts.
-- **ADV** — compact technical deck with blue/orange accent outlines and live exposure controls.
-
-The plate is selected through the existing plate state and swap controls. Camera actions remain connected to the existing camera control callbacks; this is not a static mockup. The preview frame stays fixed while the lower deck changes.
-
-## v21 merge
-Mehedi's flat #171717 / no-grain two-row deck (duplicate FVL keys, both wired)
-is the main deck; v19 premium UI (look picker, profiles, utilities, parameter
-tabs/strip, tool rail, flat-styled MIN/ADV plates) and v18 spec functions are
-merged in. Nothing pushed until approved.

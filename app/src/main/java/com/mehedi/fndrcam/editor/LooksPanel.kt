@@ -206,13 +206,10 @@ class LooksPanel(private val a: EditorActivity) {
         box.addView(TextView(a).apply {
             text = (if (fav) "★ " else "") + look.short
             textSize = MatteTokens.TYPE_CAPTION
-            typeface = MatteTokens.typefaceSemiBold(a)
-            letterSpacing = MatteTokens.TRACK_LABEL
-            includeFontPadding = false
+            typeface = MatteTokens.typefaceMedium(a)
             maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(MatteTokens.white(if (selected) 1f else MatteTokens.CONTENT_ALPHA))
-            setPadding(0, a.dp(6), 0, 0)
+            setPadding(0, a.dp(4), 0, 0)
         })
         return box.also {
             it.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = a.dp(8) }
@@ -292,9 +289,7 @@ class LooksPanel(private val a: EditorActivity) {
             row.addView(star, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
             val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             t.addView(TextView(a).apply {
-                text = p.name; textSize = MatteTokens.TYPE_BODY + 1; typeface = MatteTokens.typefaceSemiBold(a)
-                letterSpacing = MatteTokens.TRACK_LABEL; includeFontPadding = false
-                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                text = p.name; textSize = MatteTokens.TYPE_BODY + 1; typeface = MatteTokens.typefaceMedium(a)
                 setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA))
             })
             t.addView(Sheets.body(a, (if (p.builtIn) "Built in · " else "") + p.groups.joinToString(", ") { it.label }))

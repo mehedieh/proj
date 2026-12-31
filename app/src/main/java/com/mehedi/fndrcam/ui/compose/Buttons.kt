@@ -54,23 +54,17 @@ fun MatteSurface(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     contentDescription: String? = null,
-    // v19: plate keys may pin an exact face / hairline / shadow depth.
-    faceOverride: List<Color>? = null,
-    borderOverride: Color? = null,
-    shadowDp: Dp = 2.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(
         if (pressed) 1f else 0f,
-        spring(dampingRatio = 0.8f, stiffness = 640f), label = "mattePress"
+        spring(dampingRatio = 0.72f, stiffness = 520f), label = "mattePress"
     )
     val haptic = LocalHapticFeedback.current
     // Matte face: subtle vertical tonal falloff, never a flat fill.
     val face = when {
-        faceOverride != null && pressed -> faceOverride.map { it.copy(alpha = 0.82f) }
-        faceOverride != null -> faceOverride
         primary && pressed -> listOf(Color(0xFFE8E8E8), Color(0xFFD2D2D2))
         primary -> listOf(CamTokens.PrimaryTop, CamTokens.PrimaryBottom)
         selected && pressed -> listOf(Color(0xFF2E2E2E), Color(0xFF232323))
@@ -80,7 +74,6 @@ fun MatteSurface(
         else -> listOf(CamTokens.SurfaceTop, CamTokens.SurfaceBottom)
     }
     val borderColor = when {
-        borderOverride != null -> borderOverride
         primary -> CamTokens.PrimaryBorder
         selected -> CamTokens.SelectedBorder
         pressed -> CamTokens.BorderSubtle
@@ -92,7 +85,7 @@ fun MatteSurface(
             scaleX = scale; scaleY = scale
             alpha = if (enabled) 1f else 0.38f
         }
-        .shadow(shadowDp, shape, ambientColor = Color.Black.copy(alpha = 0.4f), spotColor = Color.Black.copy(alpha = 0.5f))
+        .shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.85f), spotColor = Color.Black.copy(alpha = 0.9f))
         .clip(shape)
         .background(Brush.verticalGradient(face))
         .matteGrain(
@@ -128,29 +121,24 @@ fun MatteIconButton(
         onClick = onClick, onLongClick = onLongClick,
         contentDescription = contentDescription
     ) {
-        Column(
-            Modifier.padding(horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Icon(
-                icon, null, Modifier.size(if (label == null) 21.dp else 17.dp),
+                icon, null, Modifier.size(if (label == null) 19.dp else 16.dp),
                 tint = when {
                     primary -> CamTokens.AccentInk
                     active -> CamTokens.Ink
                     else -> CamTokens.Icon
                 }
             )
-            if (label != null) Text(
-                label, color = if (active) CamTokens.Ink else CamTokens.Muted,
-                style = CamType.Micro, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
+            if (label != null) Text(label, color = if (active) CamTokens.Ink else CamTokens.Muted,
+                fontSize = 6.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
+                maxLines = 1)
         }
         if (active && !primary && label == null) {
             Box(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
-                    .size(3.dp).clip(CircleShape).background(CamTokens.Ink)
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+                    .size(3.5.dp).clip(CircleShape).background(CamTokens.Ink)
             )
         }
     }
@@ -175,7 +163,7 @@ fun MatteChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (icon != null) Icon(icon, null, Modifier.size(16.dp),
+            if (icon != null) Icon(icon, null, Modifier.size(14.dp),
                 tint = if (active || primary) CamTokens.Ink else CamTokens.Muted)
             else if (active && !primary) {
                 Box(Modifier.size(4.dp).clip(CircleShape).background(CamTokens.Ink))
@@ -187,10 +175,9 @@ fun MatteChip(
                     active -> CamTokens.Ink
                     else -> CamTokens.Muted
                 },
-                style = if (active || primary) CamType.LabelSmall
-                    else CamType.LabelSmall.copy(fontWeight = FontWeight.Medium),
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                fontSize = 11.sp,
+                fontWeight = if (active || primary) FontWeight.SemiBold else FontWeight.Medium,
+                letterSpacing = 0.4.sp, maxLines = 1
             )
         }
     }

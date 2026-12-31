@@ -38,8 +38,8 @@ class RecipeSlider @JvmOverloads constructor(
     private val accent = Color.parseColor("#E9CE8C")
     private val ticks = 34
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(190, 237, 234, 228); textSize = 11f * density
-        typeface = AppFonts.semiBold(context); letterSpacing = 0.08f
+        color = Color.argb(190, 237, 234, 228); textSize = 10.5f * density
+        typeface = AppFonts.regular(context); letterSpacing = 0.1f
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = accent; textSize = 11f * density; textAlign = Paint.Align.RIGHT

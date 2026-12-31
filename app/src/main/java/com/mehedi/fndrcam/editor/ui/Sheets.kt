@@ -29,7 +29,7 @@ object Sheets {
         val wrap = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = MatteDrawable(activity, MatteDrawable.SHEET)
-            val p = MatteTokens.dp(activity, 16f).toInt()
+            val p = MatteTokens.dp(activity, 20f).toInt()
             setPadding(p, MatteTokens.dp(activity, 12f).toInt(), p, MatteTokens.dp(activity, 28f).toInt())
             val handle = View(activity).apply {
                 background = MatteDrawable(activity, MatteDrawable.PILL).apply { pressedFill = true }
@@ -57,12 +57,8 @@ object Sheets {
 
     fun title(ctx: Context, text: String): TextView = TextView(ctx).apply {
         this.text = text
-        textSize = MatteTokens.TYPE_TITLE
-        typeface = MatteTokens.typefaceSemiBold(ctx)
-        letterSpacing = MatteTokens.TRACK_TIGHT
-        includeFontPadding = false
-        maxLines = 2
-        ellipsize = android.text.TextUtils.TruncateAt.END
+        textSize = MatteTokens.TYPE_TITLE + 2
+        typeface = MatteTokens.typefaceMedium(ctx)
         setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA))
         setPadding(0, 0, 0, MatteTokens.dp(ctx, 8f).toInt())
     }
@@ -71,10 +67,8 @@ object Sheets {
         this.text = text
         textSize = MatteTokens.TYPE_BODY
         typeface = MatteTokens.typeface(ctx)
-        letterSpacing = MatteTokens.TRACK_LABEL
-        includeFontPadding = false
         setTextColor(MatteTokens.white(alpha))
-        setLineSpacing(MatteTokens.dp(ctx, 4f), 1f)
+        setLineSpacing(0f, 1.2f)
     }
 
     fun pill(ctx: Context, icon: Int, text: String, onClick: () -> Unit): MattePill = MattePill(ctx).apply {
@@ -96,12 +90,10 @@ object Sheets {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         textSize = MatteTokens.TYPE_BODY + 1
         typeface = MatteTokens.typeface(ctx)
-        letterSpacing = MatteTokens.TRACK_LABEL
-        includeFontPadding = false
         setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA))
         setHintTextColor(MatteTokens.white(MatteTokens.DISABLED_ALPHA))
         background = MatteDrawable(ctx, MatteDrawable.ROUNDED, 12f).apply { recessed = true }
-        val px = MatteTokens.dp(ctx, 16f).toInt()
+        val px = MatteTokens.dp(ctx, 14f).toInt()
         setPadding(px, MatteTokens.dp(ctx, 12f).toInt(), px, MatteTokens.dp(ctx, 12f).toInt())
         backgroundTintList = null
     }
@@ -140,11 +132,7 @@ object Sheets {
                 col.addView(TextView(ctx).apply {
                     text = label
                     textSize = MatteTokens.TYPE_BODY + 1
-                    typeface = MatteTokens.typefaceMedium(ctx)
-                    letterSpacing = MatteTokens.TRACK_LABEL
-                    includeFontPadding = false
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    typeface = MatteTokens.typeface(ctx)
                     setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA))
                     gravity = Gravity.CENTER_VERTICAL
                     minHeight = MatteTokens.dp(ctx, 48f).toInt()
@@ -162,7 +150,7 @@ object Sheets {
         if (actions.isNotEmpty()) {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, MatteTokens.dp(ctx, 16f).toInt(), 0, 0)
+                setPadding(0, MatteTokens.dp(ctx, 14f).toInt(), 0, 0)
             }
             for ((i, pair) in actions.withIndex()) {
                 if (i > 0) row.addView(View(ctx), LinearLayout.LayoutParams(MatteTokens.dp(ctx, 8f).toInt(), 1))
@@ -198,10 +186,7 @@ object Sheets {
         col.addView(body(ctx, ctx.getString(R.string.coffee_thanks)))
         col.addView(TextView(ctx).apply {
             text = ctx.getString(R.string.coffee_via)
-            textSize = MatteTokens.TYPE_CAPTION
-            typeface = MatteTokens.typefaceSemiBold(ctx)
-            letterSpacing = MatteTokens.TRACK_CAPS
-            includeFontPadding = false
+            textSize = MatteTokens.TYPE_LABEL
             setTextColor(MatteTokens.white(MatteTokens.SECONDARY_ALPHA))
             setPadding(0, MatteTokens.dp(ctx, 20f).toInt(), 0, MatteTokens.dp(ctx, 4f).toInt())
         })
@@ -211,8 +196,7 @@ object Sheets {
             textSize = 30f
             typeface = MatteTokens.typefaceMedium(ctx)
             fontFeatureSettings = "tnum"
-            letterSpacing = MatteTokens.TRACK_TIGHT
-            includeFontPadding = false
+            letterSpacing = 0.02f
             setTextColor(MatteTokens.white(0.95f))
             setTextIsSelectable(true)
             highlightColor = Color.rgb(0x3A, 0x3A, 0x3A)

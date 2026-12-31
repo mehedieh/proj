@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,9 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,17 +58,7 @@ data class CameraUiState(
     // Reference blueprint fields (real values only)
     val lookCode: String = "NTRL", val lookIntensity: Int = 100,
     val profileCode: String = "SK", val exposurePriority: String = "A",
-    val focusLabel: String = "AF", val photoFormat: String = "JPG",
-    // Spec main screen: battery strip, parameter tabs/strip, tool rail, look picker, utilities
-    val batteryLabel: String = "",
-    val selectedParam: SpecParam? = null,
-    val paramEnabled: Map<SpecParam, Boolean> = emptyMap(),
-    val paramReasons: Map<SpecParam, String> = emptyMap(),
-    val levelOn: Boolean = true, val gridLabel: String = "OFF",
-    val flashLabel: String = "OFF", val timerLabel: String = "OFF",
-    val lookCards: List<LookCard> = emptyList(), val bakedIn: Boolean = true,
-    val utilities: UtilitiesState = UtilitiesState(),
-    val profileCards: List<ProfileCard> = emptyList()
+    val focusLabel: String = "AF", val photoFormat: String = "JPG"
 )
 
 class CameraControlsViewModel : ViewModel() {
@@ -97,18 +84,8 @@ class CameraActions(
     val onHist: () -> Unit = {},
     val onPlate: () -> Unit = {}, val onPlateSelect: (String) -> Unit = {}, val onModeCode: (String) -> Unit = {},
     val onProfile: () -> Unit = {},
-    val onActivateProfile: (String) -> Unit = {}, val onNewProfile: () -> Unit = {},
     val onExposurePriority: (String) -> Unit = {}, val onFocusToggle: () -> Unit = {},
-    val onPhotoFormat: () -> Unit = {},
-    val onSpecParam: (SpecParam) -> Unit = {}, val onParamDisabled: (SpecParam) -> Unit = {},
-    val onLevel: () -> Unit = {},
-    val onBakedChange: (Boolean) -> Unit = {}, val onIntensity: (Int) -> Unit = {},
-    val onToggleFav: (String) -> Unit = {}, val onImportLook: () -> Unit = {},
-    val onUtilitiesFlash: (FlashSetting) -> Unit = {},
-    val onUtilitiesTimer: (TimerSetting) -> Unit = {},
-    val onUtilitiesProcessing: (ProcessingMode) -> Unit = {},
-    val onUtilitiesDre: (DreLevel) -> Unit = {},
-    val onUtilitiesDisabled: (String) -> Unit = {}
+    val onPhotoFormat: () -> Unit = {}
 )
 
 /**
@@ -125,9 +102,6 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
         // Only one of timer / dial expanded at a time; outside tap or 2s inactivity collapses.
         var expanded by remember { mutableStateOf<String?>(null) }
         var showQuick by remember { mutableStateOf(false) }
-        var showProfile by remember { mutableStateOf(false) }
-        var showUtilities by remember { mutableStateOf(false) }
-        var railExpanded by remember { mutableStateOf(true) }
         var interactionTick by remember { mutableIntStateOf(0) }
         val interact: () -> Unit = { interactionTick++ }
         LaunchedEffect(expanded, interactionTick) {
@@ -136,14 +110,6 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
         BoxWithConstraints(modifier.fillMaxSize()) {
             // Fixed deck height on every plate/mode: preview frame never moves.
             val deckHeight = PreviewFrame.deckHeightDp(maxHeight.value).dp
-            // Param tabs (+ open strip) sit flush on the deck; focal pills and
-            // zoom/mode/focus keys stack above them with even spacing.
-            val paramVisible = !state.clean && !state.showLooks && !showUtilities && !showProfile
-            val paramHeight = when {
-                !paramVisible -> 0.dp
-                state.selectedParam != null && state.slider != null -> 104.dp
-                else -> 48.dp
-            }
             if (expanded != null) {
                 // Outside-tap scrim below the controls column: taps on empty/preview areas
                 // collapse; only present while expanded so preview focus is untouched otherwise.
@@ -163,23 +129,22 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                         onRaw = actions.onRaw, onClean = actions.onClean,
                         lookCode = state.lookCode, photoFormat = state.photoFormat,
                         onPhotoFormat = actions.onPhotoFormat,
-                        onLook = actions.onLook, batteryLabel = state.batteryLabel
+                        focusLabel = state.focusLabel,
+                        onModeChip = actions.onModeChip,
+                        onFocusToggle = actions.onFocusToggle
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                // PRO deck (Mehedi v20 two rows, duplicate FVL keys both wired
-                // to looks) on the reference Professional field: deep black
-                // upper, lighter lower band. MIN/ADV swap in the Action
-                // Plates on the flat #171717 base; preview frame never moves.
+                // Kept matte deck (reference UI), fixed height on every
+                // plate/mode so the preview frame never moves. Pro features
+                // (plates/profiles/modes) live in quick settings; the deck
+                // look never changes.
                 Column(Modifier.fillMaxWidth().height(deckHeight)
-                    .background(
-                        if (state.plateLabel == "MIN" || state.plateLabel == "ADV")
-                            CamTokens.Bg else CamTokens.PlateBlack
-                    )
-                    .padding(horizontal = 12.dp)) {
+                    .background(Color(0xFF060606))
+                    .padding(horizontal = 16.dp)) {
                     if (!state.clean) {
                         Spacer(Modifier.height(12.dp))
-                        if (state.slider != null && state.selectedParam == null) {
+                        if (state.slider != null) {
                             SliderPanel(state.slider, actions.onSliderFraction,
                                 actions.onSliderReset, actions.onSliderDone,
                                 Modifier.fillMaxWidth())
@@ -191,309 +156,122 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                                 actions.onParam)
                         }
                         Spacer(Modifier.height(12.dp))
-                        when (state.plateLabel) {
-                            "MIN" -> PlateBronze(
-                                state = state, actions = actions,
-                                onShutterLong = { expanded = "timer"; interact() })
-                            "ADV" -> PlateTechnical(
-                                state = state, actions = actions,
-                                onShutterLong = { expanded = "timer"; interact() })
-                            else -> {
-                                // Reference upper row: FVL orange sweep ring,
-                                // hairline divider, WB spectrum ring + value,
-                                // plain SS/EV/ISO readout.
-                                Row(Modifier.fillMaxWidth().height(52.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    FvlRingKey(state, actions, 52.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                    Box(Modifier.width(1.dp).height(36.dp)
-                                        .background(CamTokens.HairlineSoft))
-                                    Spacer(Modifier.width(8.dp))
-                                    MatteSurface(Modifier.height(52.dp),
-                                        RoundedCornerShape(999.dp),
-                                        enabled = state.wbSupported,
-                                        onClick = { actions.onParam(ReadoutParam.KELVIN) },
-                                        contentDescription =
-                                            "White balance ${state.kelvin}") {
-                                        Row(Modifier.padding(start = 8.dp, end = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement =
-                                                Arrangement.spacedBy(6.dp)) {
-                                            Box(Modifier.size(34.dp),
-                                                contentAlignment = Alignment.Center) {
-                                                Canvas(Modifier.fillMaxSize()) {
-                                                    drawArc(
-                                                        brush = Brush.sweepGradient(
-                                                            listOf(
-                                                                RefBlue, Color(0xFF37C978),
-                                                                Color(0xFFF2C94C),
-                                                                Color(0xFFEB5757),
-                                                                Color(0xFF9B51E0), RefBlue
-                                                            )
-                                                        ),
-                                                        startAngle = -90f, sweepAngle = 360f,
-                                                        useCenter = false,
-                                                        style = Stroke(
-                                                            width = 2.dp.toPx(),
-                                                            cap = StrokeCap.Round
-                                                        )
-                                                    )
-                                                }
-                                                Icon(CamIcons.Cloud, null,
-                                                    Modifier.size(16.dp),
-                                                    tint = CamTokens.Ink)
-                                            }
-                                            Column(
-                                                verticalArrangement =
-                                                    Arrangement.spacedBy(1.dp)
-                                            ) {
-                                                Text("WB", color = CamTokens.Muted,
-                                                    style = CamType.Micro,
-                                                    fontSize = 9.sp, lineHeight = 11.sp,
-                                                    maxLines = 1)
-                                                Text(if (state.kelvin == "AUTO") "AUTO"
-                                                     else state.kelvin,
-                                                    color = CamTokens.Ink,
-                                                    style = CamType.ValueSmall.copy(
-                                                        fontWeight = FontWeight.SemiBold
-                                                    ),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis)
-                                            }
-                                        }
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    ReadoutTriplet(state, actions, Modifier.weight(1f),
-                                        compact = true)
+                        // FVL circle + WB AUTO pill | SS EV ISO readout
+                        Row(Modifier.fillMaxWidth().height(52.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            // Reference oval triple-circles button (film looks)
+                            MatteSurface(Modifier.size(width = 64.dp, height = 52.dp),
+                                RoundedCornerShape(999.dp),
+                                onClick = actions.onLook, onLongClick = actions.onLookLong,
+                                contentDescription = "Film looks ${state.lookName}") {
+                                Icon(CamIcons.TripleCircles, null, Modifier.size(26.dp),
+                                    tint = CamTokens.Ink)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            MatteSurface(Modifier.height(52.dp), RoundedCornerShape(999.dp),
+                                enabled = state.wbSupported,
+                                onClick = { actions.onParam(ReadoutParam.KELVIN) },
+                                contentDescription = "White balance ${state.kelvin}") {
+                                Row(Modifier.padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("WB", color = CamTokens.Muted, fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+                                    Text(if (state.kelvin == "AUTO") "AUTO" else state.kelvin,
+                                        color = CamTokens.Ink, fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
+                                        maxLines = 1)
                                 }
-                                Spacer(Modifier.height(12.dp))
-                                // Two rows on the lighter lower band:
-                                // FVL+timer / gallery | shutter / PHOTO-VIDEO |
-                                // flip / M-S-I (Mehedi v20).
-                                Box(Modifier.fillMaxWidth().height(144.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Brush.verticalGradient(
-                                        listOf(CamTokens.BandTop, CamTokens.BandBottom)
-                                    ))
-                                    .matteGrain(lightAlpha = 0.045f, darkAlpha = 0.065f)
-                                    .border(0.8.dp, CamTokens.HairlineSoft,
-                                        RoundedCornerShape(20.dp))
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)) {
-                                    Column(Modifier.align(Alignment.CenterStart),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Row(horizontalArrangement =
-                                                Arrangement.spacedBy(6.dp)) {
-                                            FvlRingKey(state, actions, 48.dp)
-                                            MatteIconButton(CamIcons.Timer,
-                                                if (state.timerSec > 0)
-                                                    "Timer ${state.timerSec} seconds"
-                                                else "Timer",
-                                                { expanded = "timer"; interact() },
-                                                width = 52.dp, height = 52.dp,
-                                                active = state.timerSec > 0)
-                                        }
-                                        GalleryThumb(state.galleryBitmap, state.shotCount,
-                                            actions.onGallery, width = 106.dp,
-                                            height = 52.dp, pill = true)
-                                    }
-                                    Column(Modifier.align(Alignment.Center),
-                                        horizontalAlignment =
-                                            Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        RefShutter(state.capturing, state.recording, 74.dp,
-                                            actions.onShutter,
-                                            { expanded = "timer"; interact() }, Modifier)
-                                        PhotoVideoSwitch(
-                                            state.modeCode == "MO" || state.recording,
-                                            state.recording) { video ->
-                                            actions.onModeCode(if (video) "MO" else "NT")
-                                        }
-                                    }
-                                    Column(Modifier.align(Alignment.CenterEnd),
-                                        horizontalAlignment = Alignment.End,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        MatteIconButton(CamIcons.Flip, "Switch camera",
-                                            actions.onFlip, width = 52.dp, height = 52.dp,
-                                            enabled = state.flipEnabled)
-                                        MatteSurface(
-                                            Modifier.height(52.dp),
-                                            RoundedCornerShape(999.dp),
-                                            onClick = {
-                                                val modes = listOf("A", "M", "S", "I")
-                                                actions.onExposurePriority(modes[
-                                                    (modes.indexOf(state.exposurePriority) + 1)
-                                                        .mod(modes.size)])
-                                            },
-                                            onLongClick = { showProfile = true },
-                                            contentDescription = "Exposure priority " +
-                                                "${state.exposurePriority}, " +
-                                                "long press profiles",
-                                            faceOverride = listOf(
-                                                Color(0xFF111111), Color(0xFF0B0B0B)
-                                            ),
-                                            borderOverride = CamTokens.HairlineSoft,
-                                            shadowDp = 1.dp) {
-                                            Row(Modifier.padding(horizontal = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement =
-                                                    Arrangement.spacedBy(2.dp)) {
-                                                listOf("M", "S", "I").forEach { mode ->
-                                                    val sel = mode == state.exposurePriority
-                                                    Box(
-                                                        Modifier.size(32.dp)
-                                                            .clip(CircleShape)
-                                                            .background(
-                                                                if (sel) Brush.verticalGradient(
-                                                                    listOf(
-                                                                        CamTokens.SelectedPillTop,
-                                                                        CamTokens.SelectedPill
-                                                                    )
-                                                                ) else Brush.verticalGradient(
-                                                                    listOf(
-                                                                        Color.Transparent,
-                                                                        Color.Transparent
-                                                                    )
-                                                                )
-                                                            )
-                                                            .matteGrain(
-                                                                lightAlpha = if (sel) 0.05f else 0f,
-                                                                darkAlpha = if (sel) 0.07f else 0f
-                                                            ),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Text(mode, color =
-                                                            if (sel) CamTokens.Ink
-                                                            else CamTokens.Muted,
-                                                            style = CamType.Code.copy(
-                                                                fontSize = 14.sp,
-                                                                lineHeight = 17.sp,
-                                                                fontWeight = if (sel)
-                                                                    FontWeight.SemiBold
-                                                                    else FontWeight.Medium
-                                                            ),
-                                                            maxLines = 1)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            ReadoutTriplet(state, actions, Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        // FVL + timer | white shutter (red centre recording) | flip
+                        Box(Modifier.fillMaxWidth().height(84.dp)) {
+                            Row(Modifier.align(Alignment.CenterStart),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                MatteSurface(Modifier.size(52.dp), CircleShape,
+                                    onClick = actions.onLook, onLongClick = actions.onLookLong,
+                                    contentDescription = "Film looks ${state.lookName}") {
+                                    Text("FVL", color = CamTokens.Ink, fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+                                }
+                                MatteIconButton(CamIcons.Clock,
+                                    if (state.timerSec > 0) "Timer ${state.timerSec} seconds"
+                                    else "Timer",
+                                    { expanded = "timer"; interact() },
+                                    width = 52.dp, height = 52.dp,
+                                    active = state.timerSec > 0)
+                            }
+                            RefShutter(state.capturing, state.recording, 80.dp,
+                                actions.onShutter,
+                                { expanded = "timer"; interact() },
+                                Modifier.align(Alignment.Center))
+                            MatteIconButton(CamIcons.Ring, "Switch camera", actions.onFlip,
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                                width = 52.dp, height = 52.dp, enabled = state.flipEnabled)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        // Gallery pill | PHOTO/VIDEO switch | M AUTO pill
+                        Row(Modifier.fillMaxWidth().height(52.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            GalleryThumb(state.galleryBitmap, state.shotCount,
+                                actions.onGallery, width = 72.dp, height = 52.dp, pill = true)
+                            Spacer(Modifier.weight(1f))
+                            PhotoVideoSwitch(state.modeCode == "MO" || state.recording,
+                                state.recording) { video ->
+                                actions.onModeCode(if (video) "MO" else "NT")
+                            }
+                            Spacer(Modifier.weight(1f))
+                            MatteSurface(Modifier.height(52.dp), RoundedCornerShape(999.dp),
+                                onClick = {
+                                    actions.onExposurePriority(
+                                        listOf("A", "M", "S", "I").let {
+                                            it[(it.indexOf(state.exposurePriority) + 1)
+                                                .mod(it.size)] })
+                                },
+                                onLongClick = actions.onProfile,
+                                contentDescription =
+                                    "Exposure priority ${state.exposurePriority}, long press profiles") {
+                                Row(Modifier.padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(state.exposurePriority, color = CamTokens.Muted,
+                                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (state.exposurePriority == "A") "AUTO"
+                                         else state.modeCode,
+                                        color = CamTokens.Ink, fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
                                 }
                             }
                         }
                     }
                 }
             }
-            // Reference focal strip over the preview bottom: 1x / priority /
-            // mm stops / flip / AF, all wired, clear of the deck.
-            if (!state.clean && expanded == null && !state.showLooks && !showProfile) {
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(bottom = deckHeight + paramHeight + 12.dp)) {
-                    FocalStrip(
-                        state.zoomStops, state.zoomCur, actions.onZoomStop,
-                        actions.onZoomSwipe,
-                        exposurePriority = state.exposurePriority,
-                        focusLabel = state.focusLabel,
-                        flipEnabled = state.flipEnabled,
-                        onPriority = {
-                            val modes = listOf("A", "M", "S", "I")
-                            actions.onExposurePriority(modes[
-                                (modes.indexOf(state.exposurePriority) + 1)
-                                    .mod(modes.size)])
-                        },
-                        onFocus = actions.onFocusToggle,
-                        onFlip = actions.onFlip
-                    )
-                }
-            }
+            // Focal pill inside the preview bottom, centred, clear of edges.
             if (!state.clean) {
+                Box(Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = deckHeight + 14.dp)) {
+                    FocalStrip(state.zoomStops, state.zoomCur, actions.onZoomStop,
+                        actions.onZoomSwipe)
+                }
                 if (state.recording) {
                     Row(Modifier.align(Alignment.TopCenter)
                         .padding(top = 72.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF101010))
-                        .border(0.7.dp, CamTokens.Hairline, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .background(Color(0xE6111111))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Box(Modifier.size(9.dp).background(RefRed, CircleShape))
                         Text("REC " + state.recLabel, color = CamTokens.Ink,
-                            style = CamType.ValueSmall.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1)
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(String.format(java.util.Locale.US, "%.0f dB", state.audioDb),
-                            color = CamTokens.Muted, style = CamType.ValueSmall,
-                            fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
+                            color = CamTokens.Muted, fontSize = 11.sp)
                     }
                 }
-            }
-            // Spec left tool rail: flash / timer / grid / level / histogram.
-            if (!state.clean && !state.showLooks && !showUtilities) {
-                ToolRail(
-                    flashLabel = state.flashLabel, timerLabel = state.timerLabel,
-                    gridLabel = state.gridLabel, levelOn = state.levelOn,
-                    histOn = state.histOn, flashEnabled = state.flashEnabled,
-                    expanded = railExpanded,
-                    onToggleExpand = { railExpanded = !railExpanded },
-                    onFlash = actions.onFlash, onTimer = actions.onTimer,
-                    onGrid = actions.onGrid, onLevel = actions.onLevel,
-                    onHist = actions.onHist,
-                    modifier = Modifier.align(Alignment.CenterStart)
-                        .padding(start = 10.dp).zIndex(25f)
-                )
-            }
-            // Spec parameter tabs + selected-parameter strip above the plate.
-            if (paramVisible) {
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(horizontal = 8.dp).padding(bottom = deckHeight).zIndex(24f)
-                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                    .background(CamTokens.BgSpec)
-                    .border(0.7.dp, CamTokens.Hairline,
-                        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))) {
-                    val sel = state.selectedParam
-                    val sl = state.slider
-                    if (sel != null && sl != null) {
-                        ParamStrip(sel, sl.valueLabel, sl.fraction,
-                            autoActive = sl.valueLabel == "AUTO" || sl.valueLabel == "AF",
-                            enabled = sl.enabled,
-                            onFraction = actions.onSliderFraction,
-                            onReset = actions.onSliderReset)
-                    }
-                    ParamTabs(sel, state.paramEnabled, state.paramReasons,
-                        onSelect = actions.onSpecParam,
-                        onDisabled = actions.onParamDisabled)
-                }
-            }
-            if (state.showLooks && !state.clean) {
-                LookPickerSheet(
-                    looks = state.lookCards, selectedId = state.lookId,
-                    bakedIn = state.bakedIn, onBakedChange = actions.onBakedChange,
-                    intensity = state.lookIntensity, onIntensity = actions.onIntensity,
-                    onPick = actions.onPickLook, onToggleFav = actions.onToggleFav,
-                    onImport = actions.onImportLook, onClose = actions.onLook,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .padding(horizontal = 8.dp).padding(bottom = deckHeight + 8.dp)
-                        .zIndex(36f)
-                )
-            }
-            if (showUtilities && !state.clean) {
-                UtilitiesSheet(state.utilities, UtilitiesActions(
-                    onFlash = actions.onUtilitiesFlash,
-                    onTimer = actions.onUtilitiesTimer,
-                    onGrid = actions.onGrid, onLevel = actions.onLevel,
-                    onExposure = actions.onHist, onFocus = actions.onFocusToggle,
-                    onMonitors = actions.onHist,
-                    onProcessing = actions.onUtilitiesProcessing,
-                    onDre = actions.onUtilitiesDre,
-                    onDisabled = actions.onUtilitiesDisabled,
-                    onClose = { showUtilities = false }
-                ), modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(horizontal = 8.dp).padding(bottom = deckHeight + 8.dp)
-                    .zIndex(36f))
-            }
-            if (showProfile && !state.clean) {
-                ProfileSheet(state, actions, onClose = { showProfile = false },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .padding(horizontal = 14.dp).padding(bottom = deckHeight + 8.dp)
-                        .zIndex(35f))
             }
             // Timer wheel / E-WB-AUTO dial expand above the deck (long-press
             // shutter opens timer; readout/MWB/A open the same parameters).
@@ -519,35 +297,27 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
             }
             // Taller-plate content overlays ABOVE the fixed deck (matte panel),
             // never shrinking the preview: waveform (ADV), recipe strip, REC.
-            if (!state.clean && (state.recording ||
+            if (!state.clean && (state.showLooks || state.recording ||
                     (state.plateLabel == "ADV" && state.waveform.isNotEmpty()))) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .padding(horizontal = 14.dp).padding(bottom = deckHeight + 8.dp)
-                    .clip(RoundedCornerShape(18.dp)).matteDeck()
-                    .border(0.7.dp, CamTokens.Hairline, RoundedCornerShape(18.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .matteDeck().padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (state.recording) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(Modifier.size(10.dp).background(Color(0xFFE5482E), CircleShape))
                             Text("REC " + state.recLabel, color = CamTokens.Ink,
-                                style = CamType.ValueSmall.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ), maxLines = 1)
+                                fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(String.format(java.util.Locale.US, "%.0f dB", state.audioDb),
-                                color = CamTokens.Muted, style = CamType.ValueSmall,
-                                fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
+                                color = CamTokens.Muted, fontSize = 11.sp)
                             if (state.clipLabel.isNotEmpty())
-                                Text(state.clipLabel, color = CamTokens.Muted,
-                                    style = CamType.Secondary, fontSize = 11.sp,
-                                    lineHeight = 14.sp, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis)
+                                Text(state.clipLabel, color = CamTokens.Muted, fontSize = 10.sp)
                         }
                     }
                     if (state.plateLabel == "ADV" && state.waveform.isNotEmpty())
                         WaveformStrip(state.waveform)
-                    
+                    if (state.showLooks) FilterStrip(state, actions)
                 }
             }
             // Quick settings popover under the settings circle.
@@ -556,7 +326,7 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                 modifier = Modifier.align(Alignment.TopStart)
                     .padding(start = 14.dp, top = 72.dp).zIndex(40f)
             ) {
-                QuickSettingsPanel(state, actions, onAllSettings = { showQuick = false; actions.onSettings() }, onUtilities = { showQuick = false; showUtilities = true })
+                QuickSettingsPanel(state, actions, onAllSettings = { showQuick = false; actions.onSettings() })
             }
             // Clean view keeps one way back: the expand circle.
             if (state.clean) {
@@ -570,44 +340,27 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
     }
 }
 
-/** FVL key: dark centre, orange sweep ring with the reference gap. */
-@Composable
-private fun FvlRingKey(state: CameraUiState, actions: CameraActions, size: androidx.compose.ui.unit.Dp) {
-    RingCircle(
-        "FVL", null,
-        Brush.sweepGradient(
-            listOf(
-                Color(0xFF8A3B1A), RefOrange, Color(0xFFF5A623),
-                RefOrange, Color(0xFF5C2A14)
-            )
-        ),
-        size, "Film looks ${state.lookName}", actions.onLook, actions.onLookLong,
-        arcStart = -100f, arcSweep = 300f
-    )
-}
-
 /** FVL film circle: tap toggles the recipe strip, long-press opens the recipe editor. */
 @Composable
 private fun FilmCircle(lookName: String, onLook: () -> Unit, onLookLong: () -> Unit) {
     Column(
         Modifier.width(56.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         MatteSurface(
             Modifier.size(48.dp), CircleShape,
             onClick = onLook, onLongClick = onLookLong,
             contentDescription = "Film recipe $lookName"
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Icon(CamIcons.Film, null, Modifier.size(17.dp), tint = CamTokens.Icon)
-                Text("FVL", color = CamTokens.Muted, style = CamType.Micro, maxLines = 1)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(CamIcons.Film, null, Modifier.size(16.dp), tint = CamTokens.Icon)
+                Text("FVL", color = CamTokens.Muted, fontSize = 7.sp,
+                    fontWeight = FontWeight.Medium, letterSpacing = 1.sp, maxLines = 1)
             }
         }
         Text(
-            lookName, color = CamTokens.Muted, style = CamType.Secondary,
-            fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1,
+            lookName, color = CamTokens.Muted, fontSize = 8.5.sp, maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -618,28 +371,25 @@ private fun FilmCircle(lookName: String, onLook: () -> Unit, onLookLong: () -> U
  *  returns to NT stills. Disabled while recording so a take is not cut. */
 @Composable
 private fun PhotoVideoSwitch(video: Boolean, recording: Boolean, onSelect: (Boolean) -> Unit) {
-    MatteSurface(Modifier.height(48.dp), RoundedCornerShape(999.dp), recessed = true,
-        contentDescription = if (video) "Video mode" else "Photo mode",
-        faceOverride = listOf(Color(0xFF0D0D0D), Color(0xFF090909)),
-        borderOverride = CamTokens.HairlineSoft, shadowDp = 1.dp) {
-        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+    MatteSurface(Modifier.height(52.dp), RoundedCornerShape(999.dp), recessed = true,
+        contentDescription = if (video) "Video mode" else "Photo mode") {
+        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically) {
             listOf(false to "PHOTO", true to "VIDEO").forEach { (isVideo, label) ->
                 val sel = video == isVideo
-                Row(Modifier.height(40.dp).clip(RoundedCornerShape(999.dp))
-                    .background(if (sel) androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF2E2E2E), Color(0xFF242424))) else androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
-                    .matteGrain(lightAlpha = if (sel) 0.05f else 0f, darkAlpha = if (sel) 0.07f else 0f)
+                Row(Modifier.height(44.dp).clip(RoundedCornerShape(999.dp))
+                    .background(if (sel) androidx.compose.ui.graphics.Brush.verticalGradient(listOf(CamTokens.SelectedTop, CamTokens.SelectedBottom)) else androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
                     .clickable(interactionSource = remember { MutableInteractionSource() },
                         indication = null, enabled = !recording) { onSelect(isVideo) }
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(if (isVideo) CamIcons.Video else CamIcons.CameraSmall, null,
-                        Modifier.size(14.dp),
+                        Modifier.size(13.dp),
                         tint = if (sel) CamTokens.Ink else CamTokens.Muted)
                     Text(label, color = if (sel) CamTokens.Ink else CamTokens.Muted,
-                        style = CamType.LabelSmall, fontSize = 10.sp, lineHeight = 12.sp,
-                        letterSpacing = 0.4.sp, maxLines = 1)
+                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp, maxLines = 1)
                 }
             }
         }
@@ -648,12 +398,12 @@ private fun PhotoVideoSwitch(video: Boolean, recording: Boolean, onSelect: (Bool
 
 /** RAW/Grid/Histogram/Clean monochromatic switches (settings tap); full settings one more tap. */
 @Composable
-private fun QuickSettingsPanel(state: CameraUiState, actions: CameraActions, onAllSettings: () -> Unit, onUtilities: () -> Unit = {}) {
-    MatteSurface(Modifier.width(300.dp), RoundedCornerShape(22.dp), shadowDp = 4.dp) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
-            Text("QUICK SETTINGS", color = CamTokens.Ink, style = CamType.Caption,
-                fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.1.sp, maxLines = 1)
-            Spacer(Modifier.height(8.dp))
+private fun QuickSettingsPanel(state: CameraUiState, actions: CameraActions, onAllSettings: () -> Unit) {
+    MatteSurface(Modifier.width(292.dp), RoundedCornerShape(CamTokens.PanelCorner)) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Text("QUICK SETTINGS", color = CamTokens.Ink, fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
+            Spacer(Modifier.height(6.dp))
             QuickSwitchRow("RAW", state.rawOn, state.rawEnabled) { if (it != state.rawOn) actions.onRaw() }
             QuickSwitchRow("Grid", state.gridOn, true) { actions.onGridSwitch(it) }
             QuickSwitchRow("Histogram", state.histOn, true) { if (it != state.histOn) actions.onHist() }
@@ -680,23 +430,26 @@ private fun QuickSettingsPanel(state: CameraUiState, actions: CameraActions, onA
                 MatteChip("PROFILE", actions.onProfile, modifier = Modifier.weight(1f))
             }
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MatteChip("FLASH", { actions.onFlashMode((state.flashMode + 1) % 4) },
-                    icon = CamIcons.Flash, active = state.flashMode > 0,
-                    modifier = Modifier.weight(1f))
-                MatteChip("AE/AF LOCK", actions.onModeChip, icon = CamIcons.Lock,
-                    modifier = Modifier.weight(1f))
-                MatteChip(state.focusLabel, actions.onFocusToggle,
-                    active = state.focusLabel == "MF", modifier = Modifier.weight(1f))
+            // Position swap only: the existing top-bar format info
+            // ("12.6MP | 4:3 | JPG"), unchanged, now sits in this row.
+            val mpLabel = state.formatLabel.substringBefore("·").trim()
+                .ifEmpty { state.formatLabel }.replace(" MP", "MP")
+            val fileLabel = if (state.rawOn) "RAW+" + state.photoFormat else state.photoFormat
+            Row(Modifier.fillMaxWidth().height(48.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically) {
+                StatusSegment(mpLabel, "Resolution $mpLabel", actions.onFormat)
+                StatusDivider()
+                StatusSegment(state.aspectLabel, "Aspect ratio ${state.aspectLabel}", actions.onAspect)
+                StatusDivider()
+                StatusSegment(fileLabel, "Format $fileLabel", actions.onPhotoFormat)
             }
-            Spacer(Modifier.height(6.dp))
-            MatteChip("CAPTURE UTILITIES", onUtilities, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            Text("All settings  ›", color = CamTokens.Ink, style = CamType.Label,
+            Text("All settings  ›", color = CamTokens.Ink, fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() }, indication = null,
-                    onClick = onAllSettings).padding(vertical = 8.dp))
+                    onClick = onAllSettings).padding(vertical = 6.dp))
         }
     }
 }
@@ -709,11 +462,10 @@ private fun QuickSwitchRow(
     // Reference leather pill row: label left, premium switch right, soft shadow
     MatteSurface(Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(999.dp),
         contentDescription = label) {
-        Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 8.dp),
+        Row(Modifier.fillMaxSize().padding(start = 18.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = CamTokens.Ink, style = CamType.Label,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f))
+            Text(label, color = CamTokens.Ink, fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             SkeuoSwitch(checked, onCheckedChange, enabled = enabled, compact = true, contentDescription = label)
         }
     }
@@ -731,26 +483,23 @@ private fun FilterStrip(state: CameraUiState, actions: CameraActions) {
             val active = id == state.lookId
             MatteSurface(
                 Modifier.size(width = 76.dp, height = 60.dp),
-                RoundedCornerShape(16.dp),
+                RoundedCornerShape(CamTokens.Corner),
                 selected = active, onClick = { actions.onPickLook(id) },
                 onLongClick = actions.onEditLook, contentDescription = name
             ) {
-                Column(Modifier.padding(12.dp)) {
+                Column(Modifier.padding(8.dp)) {
                     if (active) {
                         Box(
                             Modifier.size(4.dp)
-                                .background(RefOrange, RoundedCornerShape(CamTokens.PillCorner))
+                                .background(CamTokens.Ink, RoundedCornerShape(CamTokens.PillCorner))
                         )
                         Spacer(Modifier.height(4.dp))
                     }
                     Text(
                         name,
                         color = if (active) CamTokens.Ink else CamTokens.Muted,
-                        style = CamType.Secondary.copy(
-                            fontSize = 11.sp, lineHeight = 14.sp,
-                            fontWeight = if (active) FontWeight.SemiBold
-                                else FontWeight.Normal
-                        ),
+                        fontSize = 9.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Light,
                         maxLines = 3, overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -812,11 +561,11 @@ private fun IconLabelPill(
     active: Boolean, orangeActive: Boolean = false, description: String,
     onClick: () -> Unit
 ) {
-    MatteSurface(Modifier.height(40.dp), RoundedCornerShape(CamTokens.PillCorner),
+    MatteSurface(Modifier.height(36.dp), RoundedCornerShape(CamTokens.PillCorner),
         selected = active, onClick = onClick, contentDescription = description) {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, null, Modifier.size(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, null, Modifier.size(14.dp),
                 tint = when {
                     active && orangeActive -> Color(0xFFF06428)
                     active -> CamTokens.Ink
@@ -826,8 +575,8 @@ private fun IconLabelPill(
                     active && orangeActive -> Color(0xFFF06428)
                     active -> CamTokens.Ink
                     else -> CamTokens.Muted
-                }, style = CamType.LabelSmall, fontSize = 11.sp, lineHeight = 14.sp,
-                maxLines = 1)
+                }, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp, maxLines = 1)
         }
     }
 }

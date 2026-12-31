@@ -124,19 +124,16 @@ fun TimerControl(
             contentDescription = "Self-timer"
         ) {
             if (!expanded) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Icon(CamIcons.Timer, null, Modifier.size(19.dp),
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(CamIcons.Timer, null, Modifier.size(18.dp),
                         tint = if (seconds > 0) CamTokens.Ink else CamTokens.Icon)
                     Text(if (seconds > 0) "${seconds}s" else "TIME",
                         color = if (seconds > 0) CamTokens.Ink else CamTokens.Muted,
-                        style = CamType.Micro, maxLines = 1)
+                        fontSize = 7.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp, maxLines = 1)
                 }
             } else {
                 Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-                    // selection band behind the values
-                    Box(Modifier.fillMaxWidth().height(44.dp)
-                        .background(CamTokens.SurfaceAlt, RoundedCornerShape(14.dp)).matteGrain())
                     TIMER_STEPS.forEachIndexed { i, sec ->
                         val delta = i - indexFloat.value
                         val selected = delta.roundToInt() == 0
@@ -158,16 +155,14 @@ fun TimerControl(
                             Text(
                                 if (sec == 0) "OFF" else "${sec}s",
                                 color = if (selected) CamTokens.Ink else CamTokens.Muted,
-                                style = CamType.Value.copy(
-                                    fontSize = if (selected) 19.sp else 15.sp,
-                                    lineHeight = if (selected) 22.sp else 18.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold
-                                        else FontWeight.Normal
-                                ),
-                                maxLines = 1
+                                fontSize = if (selected) 19.sp else 15.sp,
+                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Light
                             )
                         }
                     }
+                    // selection band
+                    Box(Modifier.fillMaxWidth().height(44.dp)
+                        .background(CamTokens.SurfaceAlt, RoundedCornerShape(14.dp)))
                 }
             }
         }
@@ -329,18 +324,14 @@ fun ExposureDial(
                         AutoTag(active = autoActive)
                     } else {
                         Text(text, color = if (active) CamTokens.Ink else CamTokens.Muted,
-                            style = CamType.Code, fontSize = 12.sp, lineHeight = 15.sp,
-                            fontWeight = if (active) FontWeight.SemiBold
-                                else FontWeight.Medium, maxLines = 1)
+                            fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
             // centre value (expanded only; collapsed disc stays clean like the reference)
-            if (expanded) Text(valueLabel, color = CamTokens.Ink,
-                style = CamType.ValueSmall, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.offset(x = (-discDp * 0.16f).dp)
-                    .padding(horizontal = 4.dp))
+            if (expanded) Text(valueLabel, color = CamTokens.Ink, fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.offset(x = (-discDp * 0.16f).dp))
         }
     }
 }

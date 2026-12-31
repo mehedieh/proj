@@ -652,23 +652,6 @@ object LumaMonitors {
         return count
     }
 
-    /**
-     * Shader edge threshold (|Δluma| left-right + up-down, 0..2) for a
-     * peaking [sensitivity] of 0..1: 0 = least sensitive (only hard edges,
-     * threshold 0.45), 0.5 = the historical default (0.22), 1 = most
-     * sensitive (0.06). Piecewise-linear through those anchors so the
-     * middle of the slider keeps the long-standing look.
-     */
-    fun peakingThresholdForSensitivity(sensitivity: Float): Float {
-        val s = sensitivity.coerceIn(0f, 1f)
-        return if (s <= 0.5f) 0.45f - (0.45f - 0.22f) * (s / 0.5f)
-        else 0.22f - (0.22f - 0.06f) * ((s - 0.5f) / 0.5f)
-    }
-
-    /** Sobel-strength equivalent of [peakingThresholdForSensitivity] for [peakingMask]. */
-    fun peakingSobelThreshold(sensitivity: Float): Int =
-        (peakingThresholdForSensitivity(sensitivity) * 255f * 2f).toInt().coerceAtLeast(1)
-
     // -----------------------------------------------------------------------
     // Downscale helper
     // -----------------------------------------------------------------------
@@ -747,78 +730,4 @@ object LumaMonitors {
     }
 
     private fun abs(value: Int): Int = if (value < 0) -value else value
-}
-
-/**
- * RGB histogram maths companion to [LumaMonitors]: per-channel 256-bin
- * histograms plus luma, from a downscaled ARGB plane. Pure Kotlin, reusable
- * output arrays, no per-pixel allocation — feed the result straight to a
- * histogram view's RGB mode.
- */
-object RgbMonitors {
-
-    /** Channel + luma bins (256 each). Arrays are the caller's `out` arrays. */
-    data class RgbHistogram(
-        val r: IntArray,
-        val g: IntArray,
-        val b: IntArray,
-        val luma: IntArray,
-        val totalPixels: Int,
-    ) {
-        /** Largest bin across all three channels (common normalisation peak). */
-        val channelPeak: Int
-            get() = maxOf(
-                r.maxOrNull() ?: 0, g.maxOrNull() ?: 0, b.maxOrNull() ?: 0
-            )
-
-        /** Pixels with any channel at 255 (channel clipping), as a 0..100 percent. */
-        val highlightClipPercent: Double
-            get() = if (totalPixels == 0) 0.0
-            else maxOf(r[255], g[255], b[255]) * 100.0 / totalPixels
-
-        /** Pixels with any channel at 0, as a 0..100 percent. */
-        val shadowClipPercent: Double
-            get() = if (totalPixels == 0) 0.0
-            else maxOf(r[0], g[0], b[0]) * 100.0 / totalPixels
-    }
-
-    /**
-     * Fills 256-bin R/G/B/luma histograms from packed ARGB [pixels]
-     * (alpha ignored, Rec.601 luma) and returns them wrapped. [out] arrays
-     * are zeroed first so they can be reused every frame.
-     */
-    fun rgbHistogram(
-        pixels: IntArray,
-        width: Int,
-        height: Int,
-        stride: Int = width,
-        outR: IntArray = IntArray(LumaMonitors.LEVELS),
-        outG: IntArray = IntArray(LumaMonitors.LEVELS),
-        outB: IntArray = IntArray(LumaMonitors.LEVELS),
-        outLuma: IntArray = IntArray(LumaMonitors.LEVELS),
-    ): RgbHistogram {
-        require(width >= 0 && height >= 0) { "width/height must be >= 0" }
-        require(stride >= width) { "stride ($stride) must be >= width ($width)" }
-        for (out in listOf(outR, outG, outB, outLuma)) {
-            require(out.size >= LumaMonitors.LEVELS) { "out must hold 256 bins, was ${out.size}" }
-            out.fill(0, 0, LumaMonitors.LEVELS)
-        }
-        if (width == 0 || height == 0) return RgbHistogram(outR, outG, outB, outLuma, 0)
-        require(pixels.size >= (height - 1) * stride + width) {
-            "pixel array too small for ${width}x$height with stride $stride"
-        }
-        for (y in 0 until height) {
-            var index = y * stride
-            val rowEnd = index + width
-            while (index < rowEnd) {
-                val c = pixels[index++]
-                val r = (c shr 16) and 0xFF
-                val g = (c shr 8) and 0xFF
-                val b = c and 0xFF
-                outR[r]++; outG[g]++; outB[b]++
-                outLuma[(r * 77 + g * 150 + b * 29) shr 8]++
-            }
-        }
-        return RgbHistogram(outR, outG, outB, outLuma, width * height)
-    }
 }
