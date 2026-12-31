@@ -3,11 +3,10 @@ package com.mehedi.fndrcam
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Typeface
 import android.graphics.RectF
-import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
@@ -40,25 +39,37 @@ class WbPadView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val rect = RectF()
     private val clip = Path()
-    private val accent = Color.parseColor("#FFD23F")
+    private val pale = Color.parseColor("#E9CE8C")
     private var lastStepK = 0
     private var lastStepT = 0
 
-    private val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(25, 0, 0, 0) }
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(60, 255, 255, 255); strokeWidth = 1f * density
+    // reference temperature panel: olive fill, pale-yellow type, thin track, crosshair thumb
+    private val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#26220F") }
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(90, 233, 206, 140); strokeWidth = 1.4f * density; strokeCap = Paint.Cap.ROUND
     }
-    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 1f * density; color = Color.argb(70, 255, 255, 255)
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(70, 233, 206, 140); strokeWidth = 1f * density; strokeCap = Paint.Cap.ROUND
     }
-    private val knobFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(230, 15, 15, 15) }
-    private val knobRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 1.5f * density; color = Color.WHITE
+    private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = pale; strokeWidth = 2f * density; strokeCap = Paint.Cap.ROUND
     }
-    private val knobDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = pale; textSize = 13f * density
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(165, 233, 206, 140); textSize = 10.5f * density
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+    private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = pale; textSize = 24f * density; textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+    private val endPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(140, 233, 206, 140); textSize = 9.5f * density
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -77,51 +88,51 @@ class WbPadView @JvmOverloads constructor(
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val inset = 1f * density
-        rect.set(inset, inset, w - inset, h - inset)
-        val r = 12f * density
+        rect.set(0f, 0f, w.toFloat(), h.toFloat())
+        val r = 24f * density
         clip.reset()
         clip.addRoundRect(rect, r, r, Path.Direction.CW)
-        tempPaint.shader = LinearGradient(
-            rect.left, 0f, rect.right, 0f,
-            intArrayOf(Color.parseColor("#3FA9F5"), Color.parseColor("#7C63F2"), Color.parseColor("#C95FD6"),
-                Color.parseColor("#F2609E"), Color.parseColor("#FFB347")),
-            null, Shader.TileMode.CLAMP
-        )
-        tintPaint.shader = LinearGradient(
-            0f, rect.top, 0f, rect.bottom,
-            intArrayOf(Color.argb(110, 230, 80, 255), Color.argb(0, 0, 0, 0), Color.argb(170, 150, 235, 90)),
-            null, Shader.TileMode.CLAMP
-        )
     }
 
-    private fun xFor(k: Int) = rect.left + (k - K_MIN).toFloat() / (K_MAX - K_MIN) * rect.width()
-    private fun yFor(t: Int) = rect.centerY() - t.toFloat() / TINT_MAX * rect.height() / 2f
+    private fun trackLeft() = rect.left + 18f * density
+    private fun trackRight() = rect.right - 18f * density
+    private fun trackY() = rect.top + rect.height() * 0.72f
+    private fun xFor(k: Int) = trackLeft() + (k - K_MIN).toFloat() / (K_MAX - K_MIN) * (trackRight() - trackLeft())
+    private fun yFor(t: Int) = trackY() - t.toFloat() / TINT_MAX * 10f * density
 
     override fun onDraw(canvas: Canvas) {
         canvas.save()
         canvas.clipPath(clip)
-        canvas.drawRect(rect, tempPaint)
-        canvas.drawRect(rect, tintPaint)
-        canvas.drawRect(rect, shade)
-        canvas.drawLine(rect.centerX(), rect.top, rect.centerX(), rect.bottom, linePaint)
-        canvas.drawLine(rect.left, rect.centerY(), rect.right, rect.centerY(), linePaint)
+        canvas.drawRect(rect, panel)
         canvas.restore()
-        canvas.drawPath(clip, border)
 
+        val pad = 18f * density
+        // tint row above, temperature label + big value, like the reference
+        val tintText = "Tint  " + String.format(java.util.Locale.US, "%+.1f", tint / 100f)
+        canvas.drawText(tintText, pad, rect.top + 20f * density, dimPaint)
+        canvas.drawText("Temperature", pad, rect.top + 40f * density, labelPaint)
         val k = kelvin
-        val kx = if (k == null) rect.centerX() else xFor(k)
-        val ky = if (k == null) rect.centerY() else yFor(tint)
-        val r = 10f * density
-        if (k == null) {
-            knobRing.alpha = 110
-            canvas.drawCircle(kx, ky, r, knobRing)
-        } else {
-            knobRing.alpha = 255
-            canvas.drawCircle(kx, ky, r, knobFill)
-            canvas.drawCircle(kx, ky, r, knobRing)
-            canvas.drawCircle(kx, ky, 3f * density, knobDot)
+        canvas.drawText(if (k == null) "AUTO" else "${k}k", rect.right - pad, rect.top + 40f * density, valuePaint)
+
+        // thin track with end labels
+        val y = trackY()
+        canvas.drawLine(trackLeft(), y, trackRight(), y, trackPaint)
+        for (i in 0..12) {
+            val x = trackLeft() + (trackRight() - trackLeft()) * i / 12f
+            canvas.drawLine(x, y - 3.5f * density, x, y + 3.5f * density, tickPaint)
         }
+        canvas.drawText("${K_MIN}k", trackLeft(), rect.bottom - 8f * density, endPaint)
+        endPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText("${K_MAX}k", trackRight(), rect.bottom - 8f * density, endPaint)
+        endPaint.textAlign = Paint.Align.LEFT
+
+        // crosshair thumb; vertical offset shows tint
+        val kx = if (k == null) (trackLeft() + trackRight()) / 2f else xFor(k)
+        val ky = if (k == null) y else yFor(tint)
+        crossPaint.alpha = if (k == null) 110 else 255
+        val arm = 11f * density
+        canvas.drawLine(kx - arm, ky, kx + arm, ky, crossPaint)
+        canvas.drawLine(kx, ky - arm * 0.62f, kx, ky + arm * 0.62f, crossPaint)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -134,8 +145,8 @@ class WbPadView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                 if (rect.width() <= 0f) return true
-                val fx = ((e.x - rect.left) / rect.width()).coerceIn(0f, 1f)
-                val fy = ((e.y - rect.centerY()) / (rect.height() / 2f)).coerceIn(-1f, 1f)
+                val fx = ((e.x - trackLeft()) / (trackRight() - trackLeft())).coerceIn(0f, 1f)
+                val fy = ((e.y - trackY()) / (rect.height() / 2f)).coerceIn(-1f, 1f)
                 val nk = ((K_MIN + fx * (K_MAX - K_MIN)) / 50f).roundToInt() * 50
                 val nt = (-fy * TINT_MAX).roundToInt()
                 val moved = e.actionMasked == MotionEvent.ACTION_MOVE

@@ -61,7 +61,7 @@ class RulerDial @JvmOverloads constructor(
     private val minFling = ViewConfiguration.get(context).scaledMinimumFlingVelocity
 
     /** Needle / readout colour. */
-    var accent: Int = Color.parseColor("#FFD23F")
+    var accent: Int = Color.parseColor("#E9CE8C")
         set(value) { field = value; needle.color = value; invalidate() }
     /** Value readout above the ticks. */
     var showReadout = true
@@ -73,9 +73,9 @@ class RulerDial @JvmOverloads constructor(
     var mono = false
         set(value) {
             field = value
-            val tf = if (value) Typeface.MONOSPACE else Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+            val tf = if (value) Typeface.MONOSPACE else Typeface.create("sans-serif", Typeface.NORMAL)
             labelPaint.typeface = tf
-            readoutPaint.typeface = if (value) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            readoutPaint.typeface = if (value) Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL) else Typeface.create("sans-serif-medium", Typeface.NORMAL)
             readoutPaint.letterSpacing = if (value) 0f else 0.08f
             invalidate()
         }
@@ -87,18 +87,18 @@ class RulerDial @JvmOverloads constructor(
         set(value) { field = value; invalidate() }
 
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; strokeWidth = 1.3f * density; strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#EDEAE4"); strokeWidth = 1.1f * density; strokeCap = Paint.Cap.ROUND
     }
     private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FFD23F"); strokeWidth = 2.2f * density; strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#E9CE8C"); strokeWidth = 1.8f * density; strokeCap = Paint.Cap.ROUND
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textSize = 9f * density; textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL); letterSpacing = 0.06f
+        color = Color.parseColor("#B8B3AA"); textSize = 9f * density; textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL); letterSpacing = 0.04f
     }
     private val readoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textSize = 15f * density; textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); letterSpacing = 0.08f
+        color = Color.parseColor("#EDEAE4"); textSize = 14f * density; textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.04f
     }
 
     fun setItems(count: Int, index: Int, labelOf: (Int) -> String, majorOf: (Int) -> String?) {

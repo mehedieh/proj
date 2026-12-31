@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- v8 reference palette: matte black, soft charcoal surfaces, warm off-white,
+     pale film yellow used sparingly. Names kept for compatibility. -->
 <resources>
-    <color name="accent">#FFF2C94C</color>
-    <!-- warm film-yellow accent (name kept from the earlier lime deck) -->
-    <color name="lime">#FFF2C94C</color>
+    <color name="accent">#FFE9CE8C</color>
+    <color name="lime">#FFE9CE8C</color>
     <color name="deck">#FF050505</color>
-    <color name="needle">#FF3B30</color>
-    <color name="auto_green">#4ADE80</color>
-    <color name="text_dim">#8CFFFFFF</color>
+    <color name="surface">#FF171717</color>
+    <color name="surface_raised">#FF1E1E1E</color>
+    <color name="olive_panel">#FF26220F</color>
+    <color name="ink">#FFEDEAE4</color>
+    <color name="ink_secondary">#FF9A968E</color>
+    <color name="needle">#FFC94F42</color>
+    <color name="auto_green">#FFE9CE8C</color>
+    <color name="text_dim">#FF9A968E</color>
 </resources>

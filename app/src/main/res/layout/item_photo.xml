@@ -21,9 +21,9 @@
         android:background="@drawable/timer_chip"
         android:paddingHorizontal="6dp"
         android:paddingVertical="2dp"
-        android:fontFamily="monospace"
+        android:fontFamily="sans-serif"
         android:textStyle="bold"
-        android:textColor="#FFD4F56A"
+        android:textColor="#FFE9CE8C"
         android:textSize="9sp"
         android:text="RAW"
         android:visibility="gone" />

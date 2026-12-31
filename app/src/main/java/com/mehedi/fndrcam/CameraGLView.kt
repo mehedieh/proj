@@ -94,7 +94,7 @@ class CameraGLView @JvmOverloads constructor(
     data class ZoomInfo(val min: Float, val max: Float, val stops: List<Float>, val current: Float, val lensLabel: String)
 
     /** Live values reported by the camera (what auto is actually doing). */
-    data class Meter(val iso: Int?, val exposureNs: Long?, val focusDiopters: Float?, val afState: Int?)
+    data class Meter(val iso: Int?, val exposureNs: Long?, val focusDiopters: Float?, val afState: Int?, val fNumber: Float? = null)
 
     data class CaptureSpec(
         val lookName: String,
@@ -1632,7 +1632,7 @@ class CameraGLView @JvmOverloads constructor(
                 val now = System.currentTimeMillis()
                 if (now - lastMeterPost > 180) {
                     lastMeterPost = now
-                    onMeter?.invoke(Meter(iso, exp, r.get(CaptureResult.LENS_FOCUS_DISTANCE), r.get(CaptureResult.CONTROL_AF_STATE)))
+                    onMeter?.invoke(Meter(iso, exp, r.get(CaptureResult.LENS_FOCUS_DISTANCE), r.get(CaptureResult.CONTROL_AF_STATE), r.get(CaptureResult.LENS_APERTURE)))
                 }
             }
         }

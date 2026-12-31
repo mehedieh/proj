@@ -32,15 +32,15 @@ class RecipeSlider @JvmOverloads constructor(
     var onChange: ((Int, Boolean) -> Unit)? = null  // value, finished
 
     private val density = resources.displayMetrics.density
-    private val accent = Color.parseColor("#FFD23F")
+    private val accent = Color.parseColor("#E9CE8C")
     private val ticks = 34
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 255, 255, 255); textSize = 10.5f * density
-        typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL); letterSpacing = 0.12f
+        color = Color.argb(190, 237, 234, 228); textSize = 10.5f * density
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL); letterSpacing = 0.1f
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = accent; textSize = 11f * density; textAlign = Paint.Align.RIGHT
-        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.4f * density; strokeCap = Paint.Cap.ROUND }
     private var lastTap = 0L
@@ -75,8 +75,8 @@ class RecipeSlider @JvmOverloads constructor(
             val active = i == on
             tick.color = when {
                 active -> accent
-                i < on -> Color.argb(220, 255, 255, 255)
-                else -> Color.argb(70, 255, 255, 255)
+                i < on -> Color.argb(200, 237, 234, 228)
+                else -> Color.argb(56, 237, 234, 228)
             }
             val len = if (active) 11f * density else 7f * density
             canvas.drawLine(x, cy - len, x, cy + len, tick)

@@ -53,10 +53,12 @@ class MainActivity : AppCompatActivity() {
     /** What the PRO ruler controls. EV and white balance have their own cards. */
     private enum class Pro(val label: String) { ZOOM("ZOOM"), SS("SHUTTER"), ISO("ISO"), FOCUS("FOCUS") }
 
-    private val yellow = Color.parseColor("#F2C94C")   // warm film-yellow accent of the matte deck
-    private val green = Color.parseColor("#4ADE80")
-    private val needleRed = Color.parseColor("#FF3B30")
-    private val dim = Color.argb(140, 255, 255, 255)
+    private val yellow = Color.parseColor("#E9CE8C")   // pale film-yellow accent, used sparingly
+    private val ink = Color.parseColor("#EDEAE4")
+    private val warmGrey = Color.parseColor("#9A968E")
+    private val green = Color.parseColor("#E9CE8C")
+    private val needleRed = Color.parseColor("#C94F42")
+    private val dim = Color.argb(140, 237, 234, 228)
 
     // ---------- recipes ----------
     private var looks = listOf<Look>()
@@ -104,6 +106,7 @@ class MainActivity : AppCompatActivity() {
     private var focusIdx = 0                  // 0 = infinity .. 100 = closest
     private var liveIso: Int? = null
     private var liveExp: Long? = null
+    private var liveFNumber: Float? = null
     private var liveFocus: Float? = null
     private var meterOffset = 0f
     private var tapFocusActive = false
@@ -220,7 +223,7 @@ class MainActivity : AppCompatActivity() {
             override fun onDialSettled(index: Int) { onProDialSettled(index) }
         }
         for (d in listOf(b.dial, b.evDial)) {
-            d.mono = true; d.pointer = true; d.accent = yellow; d.readoutColor = Color.WHITE
+            d.mono = false; d.pointer = true; d.accent = yellow; d.readoutColor = ink
         }
         b.evDial.showReadout = true
         b.evDial.showLabels = false
@@ -269,6 +272,7 @@ class MainActivity : AppCompatActivity() {
         b.isoCell.setOnClickListener { openDial(Dial.ISO); tickHaptic(it) }
         b.awbBtn.setOnClickListener { openDial(Dial.WB); tickHaptic(it) }
         b.awbBtn.setOnLongClickListener { setWbAuto(); toast("White balance: auto"); true }
+        b.tintCell.setOnClickListener { openDial(Dial.WB); tickHaptic(it) }
         b.afBtn.setOnClickListener { openDial(Dial.FOCUS); tickHaptic(it) }
         b.afBtn.setOnLongClickListener { dialKind = Dial.FOCUS; resetDial(); true }
         b.paramKey.setOnClickListener { resetDial() }
@@ -468,6 +472,7 @@ class MainActivity : AppCompatActivity() {
     private fun onMeter(m: CameraGLView.Meter) {
         liveIso = m.iso
         liveExp = m.exposureNs
+        liveFNumber = m.fNumber
         liveFocus = m.focusDiopters
         if (tapFocusActive) b.overlay.setFocusLocked(m.afState == CameraMetadata.CONTROL_AF_STATE_FOCUSED_LOCKED)
         updateExposureKeys()
@@ -476,7 +481,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun onHistogram(bins: IntArray, offsetEv: Float) {
         if (histOn) b.histogram.setData(bins)
-        b.statusDot.background.alpha = 255
+        b.statusDot.alpha = 1f
         meterOffset = offsetEv
         if (fullManual()) updateEvCard()
     }
@@ -508,6 +513,8 @@ class MainActivity : AppCompatActivity() {
         b.dial.visibility = if (kind == Dial.SS || kind == Dial.ISO || kind == Dial.FOCUS) View.VISIBLE else View.GONE
         b.evDial.visibility = if (kind == Dial.EV) View.VISIBLE else View.GONE
         b.wbPad.visibility = if (kind == Dial.WB) View.VISIBLE else View.GONE
+        b.dialCard.setBackgroundResource(if (kind == Dial.WB) R.drawable.olive_panel else R.drawable.card_dark)
+        b.dialCard.setPadding(if (kind == Dial.WB) 0 else (12 * resources.displayMetrics.density).toInt(), (4 * resources.displayMetrics.density).toInt(), if (kind == Dial.WB) 0 else (12 * resources.displayMetrics.density).toInt(), (4 * resources.displayMetrics.density).toInt())
         when (kind) {
             Dial.SS -> { pro = Pro.SS; configureProDial() }
             Dial.ISO -> { pro = Pro.ISO; configureProDial() }
@@ -553,12 +560,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Values on the exposure keys: manual values in lime, live auto values in grey. */
     private fun updateExposureKeys() {
-        val grey = Color.argb(217, 255, 255, 255)
+        val grey = Color.parseColor("#B8B3AA")
         if (fullManual()) {
             b.evLabel.text = "METER"
             val m = meterOffset
             b.evValue.text = (if (m >= 0) "+" else "-") + String.format(Locale.US, "%.1f", abs(m))
-            b.evValue.setTextColor(if (abs(m) > 1f) needleRed else Color.WHITE)
+            b.evValue.setTextColor(if (abs(m) > 1f) needleRed else ink)
         } else {
             b.evLabel.text = "EV"
             val ev = evValue()
@@ -570,15 +577,21 @@ class MainActivity : AppCompatActivity() {
         b.isoValue.text = if (!isoAuto && isoList.isNotEmpty()) isoList[isoIdx].toString() else liveIso?.toString() ?: "AUTO"
         b.isoValue.setTextColor(if (!isoAuto) yellow else grey)
         b.aeText.text = when { fullManual() -> "M"; !ssAuto -> "S"; !isoAuto -> "ISO"; aeAfLocked -> "AE-L"; else -> "AE" }
-        b.aeText.setTextColor(if (aeAfLocked || !ssAuto || !isoAuto) yellow else Color.WHITE)
-        b.aeText.textSize = if (b.aeText.text.length > 2) 13f else 16f
+        b.aeText.setTextColor(if (aeAfLocked || !ssAuto || !isoAuto) yellow else ink)
+        b.aeText.textSize = if (b.aeText.text.length > 2) 11f else 13f
+        b.modeValue.text = when { fullManual() -> "M"; !ssAuto -> "S"; !isoAuto -> "ISO"; aeAfLocked -> "AE-L"; else -> "AUTO" }
+        b.modeValue.setTextColor(if (b.modeValue.text == "AUTO") warmGrey else yellow)
         b.afText.text = if (focusAuto) "AF" else "MF"
-        b.afText.setTextColor(if (focusAuto) Color.WHITE else yellow)
+        b.afText.setTextColor(if (focusAuto) ink else yellow)
         val k = wbKelvin
         b.awbText.text = if (k == null) "AWB" else "WB"
-        b.awbText.setTextColor(if (k == null) Color.WHITE else yellow)
+        b.awbText.setTextColor(if (k == null) warmGrey else yellow)
         b.wbValue.text = if (k == null) "AUTO" else "${k}K"
-        b.centerBtn.imageTintList = ColorStateList.valueOf(if (tapFocusActive) yellow else Color.WHITE)
+        b.wbValue.setTextColor(if (k == null) grey else yellow)
+        b.tintValue.text = String.format(Locale.US, "%+.1f Tint", wbTint / 100f)
+        b.tintValue.setTextColor(if (wbTint != 0) yellow else grey)
+        b.fValue.text = liveFNumber?.let { "f/" + String.format(Locale.US, "%.1f", it) } ?: ""
+        b.centerBtn.imageTintList = ColorStateList.valueOf(if (tapFocusActive) yellow else ink)
     }
 
     // ---------- clean viewfinder ----------
@@ -601,7 +614,7 @@ class MainActivity : AppCompatActivity() {
         b.customMain.text = "C${customSlot + 1}"
         b.customAlt.text = "C${2 - customSlot}"
         val saved = prefs.getString(customKeyName(customSlot), null) != null
-        b.customMain.setTextColor(if (saved) Color.WHITE else Color.argb(140, 255, 255, 255))
+        b.customMain.setTextColor(if (saved) ink else Color.argb(140, 237, 234, 228))
     }
 
     /** Saves recipe, aspect, EV, white balance and timer into the active slot. */
@@ -738,7 +751,7 @@ class MainActivity : AppCompatActivity() {
             Dial.FOCUS -> !focusAuto
         }
         b.paramBtn.text = when (dialKind) { Dial.SS -> "S"; Dial.FOCUS -> "MF"; else -> dialKind.label }
-        b.paramBtn.setTextColor(if (manual) yellow else Color.WHITE)
+        b.paramBtn.setTextColor(if (manual) yellow else ink)
         b.paramSub.text = if (manual) "AUTO ↺" else "AUTO"
         b.paramKey.contentDescription = "${dialKind.label}: back to auto"
     }
@@ -819,7 +832,7 @@ class MainActivity : AppCompatActivity() {
             b.evDial.isEnabled = (caps?.evMax ?: 0) > (caps?.evMin ?: 0)
             b.evDial.dimmed = false
             b.evDial.readoutOverride = evLabel(evValue()).removePrefix("EV ")
-            b.evDial.readoutColor = Color.WHITE
+            b.evDial.readoutColor = ink
         }
         b.evDial.invalidate()
         if (slot == Slot.DIAL) updateParamBtn()
@@ -894,14 +907,12 @@ class MainActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         for (s in stops) {
             val tv = TextView(this).apply {
-                layoutParams = LinearLayout.LayoutParams((52 * d).toInt(), (52 * d).toInt()).apply {
-                    marginStart = (2 * d).toInt(); marginEnd = (2 * d).toInt()
-                }
+                layoutParams = LinearLayout.LayoutParams((48 * d).toInt(), (48 * d).toInt())
                 gravity = Gravity.CENTER
-                textSize = 14f
-                setLineSpacing(0f, 0.9f)
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                setTextColor(Color.WHITE)
+                textSize = 13f
+                setLineSpacing(0f, 0.95f)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                setTextColor(ink)
                 setShadowLayer(4f * d, 0f, 0f, Color.argb(140, 0, 0, 0))
                 text = plainStop(s) + "\n×"
                 contentDescription = "Zoom ${stopLabel(s)}"
@@ -922,15 +933,17 @@ class MainActivity : AppCompatActivity() {
         for (i in zoomStopViews.indices) {
             val tv = zoomStopViews[i]
             if (i == active) {
-                tv.background = getDrawable(R.drawable.zoom_sel)
-                tv.text = plainStop(zoomCur) + "\n×"
-                tv.textSize = 16f
-                tv.setTextColor(if (abs(zoomCur - zoomStops[i]) > 0.05f) yellow else Color.WHITE)
+                tv.background = null
+                tv.text = "–\n" + plainStop(zoomCur) + "\n×"
+                tv.textSize = 14.5f
+                tv.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                tv.setTextColor(if (abs(zoomCur - zoomStops[i]) > 0.05f) yellow else ink)
             } else {
                 tv.background = null
-                tv.textSize = 14f
-                tv.setTextColor(Color.argb(205, 255, 255, 255))
-                tv.text = plainStop(zoomStops[i]) + "\n×"
+                tv.textSize = 13f
+                tv.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                tv.setTextColor(Color.argb(190, 237, 234, 228))
+                tv.text = "\n" + plainStop(zoomStops[i]) + "\n×"
             }
         }
     }
@@ -1126,7 +1139,7 @@ class MainActivity : AppCompatActivity() {
             text = "BORDER"
             textSize = 10.5f
             letterSpacing = 0.12f
-            typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(Color.argb(200, 255, 255, 255))
             layoutParams = LinearLayout.LayoutParams((92 * d).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
@@ -1141,7 +1154,7 @@ class MainActivity : AppCompatActivity() {
                 text = name
                 textSize = 10.5f
                 letterSpacing = 0.1f
-                typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams((64 * d).toInt(), (28 * d).toInt())
                 setOnClickListener { v -> tickHaptic(v); setFx(fx.copy(border = i)); syncEditor() }
@@ -1340,22 +1353,22 @@ class MainActivity : AppCompatActivity() {
             CameraGLView.Flash.ON -> R.drawable.ic_flash_on
             CameraGLView.Flash.TORCH -> R.drawable.ic_torch
         })
-        b.flashBtn.imageTintList = ColorStateList.valueOf(if (flash != CameraGLView.Flash.OFF) yellow else Color.WHITE)
+        b.flashBtn.imageTintList = ColorStateList.valueOf(if (flash != CameraGLView.Flash.OFF) yellow else ink)
         b.flashBtn.alpha = if (flashOk) 1f else 0.35f
 
         val t = timers[timerIdx]
         b.timerBtn.text = if (t == 0) "" else "${t}s"
-        b.timerBtn.setTextColor(if (t > 0) yellow else Color.WHITE)
-        b.timerBtn.compoundDrawableTintList = ColorStateList.valueOf(if (t > 0) yellow else Color.WHITE)
+        b.timerBtn.setTextColor(if (t > 0) yellow else ink)
+        b.timerBtn.compoundDrawableTintList = ColorStateList.valueOf(if (t > 0) yellow else ink)
 
-        b.gridBtn.imageTintList = ColorStateList.valueOf(if (gridMode != OverlayView.GRID_OFF) yellow else Color.WHITE)
+        b.gridBtn.imageTintList = ColorStateList.valueOf(if (gridMode != OverlayView.GRID_OFF) yellow else ink)
         b.gridBtn.contentDescription = "Frame guides: " + OverlayView.GRID_NAMES[gridMode]
 
         b.aspectBtn.text = aspects[aspectIdx].first
         b.resChip.text = resList.getOrNull(resIdx)?.label ?: "—"
         b.rawChip.text = if (rawOn) "RAW" else "JPG"
         b.resChip.text = (resList.getOrNull(resIdx)?.label ?: "—").uppercase(Locale.US)
-        b.rawChip.setTextColor(if (rawOn) yellow else Color.WHITE)
+        b.rawChip.setTextColor(if (rawOn) yellow else ink)
         b.rawChip.alpha = if (caps?.rawAvailable == false) 0.45f else 1f
     }
 
@@ -1406,9 +1419,9 @@ class MainActivity : AppCompatActivity() {
         }
         val title = TextView(this).apply {
             text = "SETTINGS"
-            setTextColor(Color.WHITE)
+            setTextColor(ink)
             textSize = 15f
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             letterSpacing = 0.2f
             setPadding((4 * d).toInt(), 0, 0, (12 * d).toInt())
         }
@@ -1428,12 +1441,12 @@ class MainActivity : AppCompatActivity() {
             }
             val l = TextView(this).apply {
                 text = label; setTextColor(Color.argb(210, 255, 255, 255)); textSize = 12f
-                typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL); letterSpacing = 0.1f
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL); letterSpacing = 0.1f
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val v = TextView(this).apply {
                 text = value(); setTextColor(yellow); textSize = 12f
-                typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); letterSpacing = 0.08f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.08f
             }
             r.addView(l); r.addView(v)
             r.setOnClickListener {
@@ -1590,7 +1603,7 @@ class MainActivity : AppCompatActivity() {
                     shots > 9999 -> "9999+"
                     else -> shots.toString()
                 }
-                b.shotsLeft.setTextColor(if (shots in 0L..49L) needleRed else Color.WHITE)
+                b.shotsLeft.setTextColor(if (shots in 0L..49L) needleRed else ink)
                 lowStorage = shots in 0L..49L
                 updateStatusDot(pendingSaves > 0)
             }
@@ -1619,12 +1632,11 @@ class MainActivity : AppCompatActivity() {
 
     private var lowStorage = false
 
-    /** Top-bar dot: green ready, amber developing, red when storage is nearly full. */
+    /** Top-bar LED matrix: pale yellow ready, brighter while developing, muted red when storage is nearly full. */
     private fun updateStatusDot(busy: Boolean) {
-        val c = when { lowStorage -> needleRed; busy -> Color.parseColor("#FFB020"); else -> Color.parseColor("#34C759") }
-        b.statusDot.background = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(c)
-        }
+        val c = when { lowStorage -> needleRed; busy -> Color.parseColor("#F0D79A"); else -> yellow }
+        b.statusDot.imageTintList = ColorStateList.valueOf(c)
+        b.statusDot.alpha = if (busy || lowStorage) 1f else 0.75f
         b.statusDot.contentDescription = when { lowStorage -> "Storage almost full"; busy -> "Saving"; else -> "Camera ready" }
     }
 
@@ -1856,7 +1868,7 @@ class MainActivity : AppCompatActivity() {
         }
         fun text(t: String, size: Float, alpha: Int, bold: Boolean = false) = TextView(this).apply {
             text = t; textSize = size; setTextColor(Color.argb(alpha, 255, 255, 255))
-            typeface = Typeface.create("sans-serif-condensed", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
             letterSpacing = if (bold) 0.2f else 0.04f
             setPadding((4 * d).toInt(), 0, (4 * d).toInt(), (10 * d).toInt())
         }
@@ -1885,12 +1897,12 @@ class MainActivity : AppCompatActivity() {
             }
             val l = TextView(this).apply {
                 text = label; setTextColor(Color.argb(210, 255, 255, 255)); textSize = 12f
-                typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL); letterSpacing = 0.1f
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL); letterSpacing = 0.1f
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val v = TextView(this).apply {
                 text = value(); setTextColor(yellow); textSize = 12f
-                typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); letterSpacing = 0.08f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.08f
             }
             r.addView(l); r.addView(v)
             refresh.add { v.text = value() }

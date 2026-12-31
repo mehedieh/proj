@@ -24,9 +24,9 @@ class HistogramView @JvmOverloads constructor(
     private var clipHi = false
     private var clipLo = false
 
-    private val lit = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(220, 255, 255, 255) }
+    private val lit = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(220, 237, 234, 228) }
     private val ghost = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(30, 255, 255, 255) }
-    private val red = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D71921") }
+    private val red = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#C94F42") }
 
     fun setData(bins: IntArray) {
         if (bins.isEmpty()) return
@@ -56,9 +56,9 @@ class HistogramView @JvmOverloads constructor(
         set(value) { field = value; invalidate() }
     private val curve = android.graphics.Path()
     private val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 1.8f * density; strokeJoin = Paint.Join.ROUND
+        style = Paint.Style.STROKE; strokeWidth = 1.4f * density; strokeJoin = Paint.Join.ROUND; color = Color.argb(215, 237, 234, 228)
     }
-    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 255, 255, 255); strokeWidth = 1.4f * density }
+    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 237, 234, 228); strokeWidth = 1f * density }
     private var shaderW = 0
 
     override fun onDraw(canvas: Canvas) {
@@ -80,12 +80,7 @@ class HistogramView @JvmOverloads constructor(
 
     private fun drawLine(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        if (shaderW != width) {
-            shaderW = width
-            curvePaint.shader = android.graphics.LinearGradient(0f, 0f, w, 0f,
-                intArrayOf(Color.parseColor("#3B82F6"), Color.parseColor("#34C759"), Color.parseColor("#FF453A")),
-                floatArrayOf(0.15f, 0.5f, 0.85f), android.graphics.Shader.TileMode.CLAMP)
-        }
+        curvePaint.shader = null // quiet warm-white line, no rainbow gradient
         val base = h - 2f * density
         val top = 3f * density
         curve.reset()
@@ -120,9 +115,9 @@ class ExposureScaleView @JvmOverloads constructor(
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 255, 255, 255) }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(200, 255, 255, 255); textSize = 8.5f * density
-        textAlign = Paint.Align.CENTER; typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
-    private val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D71921") }
+    private val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E9CE8C") }
 
     fun setValue(ev: Float) {
         value = ev.coerceIn(-3.4f, 3.4f)

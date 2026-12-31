@@ -15,39 +15,39 @@
     <style name="CellLabel">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">#8CFFFFFF</item>
+        <item name="android:textColor">#9A968E</item>
         <item name="android:textSize">9sp</item>
         <item name="android:letterSpacing">0.1</item>
-        <item name="android:fontFamily">monospace</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
     <style name="CellValue">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textColor">#EDEAE4</item>
         <item name="android:textSize">14sp</item>
-        <item name="android:fontFamily">monospace</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:layout_marginTop">2dp</item>
     </style>
     <style name="AspectChip">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">#FFFFFF</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:fontFamily">monospace</item>
-        <item name="android:background">@drawable/badge</item>
+        <item name="android:textColor">#FFEDEAE4</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:background">@drawable/chip_bg</item>
         <item name="android:paddingHorizontal">14dp</item>
         <item name="android:paddingVertical">8dp</item>
-        <item name="android:layout_marginHorizontal">6dp</item>
+        <item name="android:layout_marginHorizontal">4dp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
     <style name="Chip">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textColor">#EDEAE4</item>
         <item name="android:textSize">10sp</item>
         <item name="android:letterSpacing">0.05</item>
-        <item name="android:fontFamily">monospace</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:background">@drawable/badge</item>
         <item name="android:paddingHorizontal">8dp</item>
         <item name="android:paddingVertical">5dp</item>
@@ -59,9 +59,9 @@
     <style name="ViewerAction">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textColor">#EDEAE4</item>
         <item name="android:textSize">13sp</item>
-        <item name="android:fontFamily">monospace</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:paddingHorizontal">10dp</item>
         <item name="android:paddingVertical">16dp</item>
         <item name="android:clickable">true</item>
@@ -79,10 +79,10 @@
     <style name="CondText">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textColor">#EDEAE4</item>
         <item name="android:textSize">12sp</item>
         <item name="android:letterSpacing">0.1</item>
-        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:maxLines">1</item>
     </style>
     <style name="SegText" parent="CondText">
@@ -115,18 +115,20 @@
     <style name="Mono">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:fontFamily">monospace</item>
-        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">#FFEDEAE4</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
     </style>
     <style name="MonoLabel" parent="Mono">
-        <item name="android:textSize">10sp</item>
-        <item name="android:textColor">#8CFFFFFF</item>
+        <item name="android:textSize">9.5sp</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textColor">#FF9A968E</item>
     </style>
     <style name="MonoValue" parent="Mono">
-        <item name="android:textSize">15sp</item>
-        <item name="android:textColor">#D9FFFFFF</item>
+        <item name="android:textSize">13.5sp</item>
+        <item name="android:textColor">#FFEDEAE4</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:layout_marginTop">4dp</item>
     </style>
     <style name="DeckCell">
@@ -148,8 +150,8 @@
         <item name="android:focusable">true</item>
     </style>
     <style name="DeckIcon">
-        <item name="android:layout_width">48dp</item>
-        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_width">46dp</item>
+        <item name="android:layout_height">46dp</item>
         <item name="android:scaleType">center</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
@@ -165,11 +167,10 @@
         <item name="android:paddingHorizontal">10dp</item>
         <item name="android:background">@drawable/pill_btn</item>
         <item name="android:drawablePadding">6dp</item>
-        <item name="android:drawableTint">#FFFFFFFF</item>
-        <item name="android:textColor">#FFFFFFFF</item>
-        <item name="android:textSize">12sp</item>
-        <item name="android:fontFamily">monospace</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:drawableTint">#EDEAE4FF</item>
+        <item name="android:textColor">#EDEAE4FF</item>
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:maxLines">1</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
@@ -179,5 +180,20 @@
         <item name="android:layout_height">38dp</item>
         <item name="android:layout_weight">0</item>
         <item name="android:paddingHorizontal">14dp</item>
+    </style>
+    <!-- reference exposure-pill readout lines -->
+    <style name="ExpLine">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">#FFEDEAE4</item>
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+    </style>
+    <style name="ExpLineDim" parent="ExpLine">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">#FFB8B3AA</item>
+        <item name="android:textSize">11.5sp</item>
     </style>
 </resources>

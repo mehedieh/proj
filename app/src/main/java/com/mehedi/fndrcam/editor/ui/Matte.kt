@@ -53,7 +53,7 @@ object MatteTokens {
     const val SECONDARY_ALPHA = 0.55f
     const val DISABLED_ALPHA = 0.38f
     const val INK = 0x0E0E0E                  // near-black content on selected controls
-    const val ACCENT = 0xFFD23F               // CKMRA yellow, for values and active marks
+    const val ACCENT = 0xE9CE8C               // CKMRA yellow, for values and active marks
     const val CLIP_HIGH = 0xFF3B30
     const val CLIP_LOW = 0x3B82F6
 
@@ -97,7 +97,7 @@ object MatteTokens {
 
     fun white(alpha: Float) = Color.argb((alpha * 255).toInt(), 255, 255, 255)
     fun ink(alpha: Float = 1f) = Color.argb((alpha * 255).toInt(), 0x0E, 0x0E, 0x0E)
-    val accent get() = Color.rgb(0xFF, 0xD2, 0x3F)
+    val accent get() = Color.rgb(0xE9, 0xCE, 0x8C)
 
     /** Set from the editor when the photo behind the controls is very light. */
     var boost = false

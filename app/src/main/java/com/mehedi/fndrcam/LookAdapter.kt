@@ -78,8 +78,8 @@ class LookAdapter(
             h.dot.visibility = View.GONE
             h.selection.visibility = View.GONE
             h.name.text = "+ LUT"
-            h.name.setBackgroundColor(Color.parseColor("#2A2A2A"))
-            h.name.setTextColor(Color.argb(200, 255, 255, 255))
+            h.name.setBackgroundColor(Color.TRANSPARENT)
+            h.name.setTextColor(Color.argb(200, 237, 234, 228))
             h.card.setOnClickListener { onImport() }
             h.card.setOnLongClickListener(null)
             h.card.contentDescription = "Import a .cube LUT"
@@ -92,8 +92,8 @@ class LookAdapter(
         h.selection.visibility = if (sel) View.VISIBLE else View.GONE
         h.thumb.setImageBitmap(thumbs[look.id])
         h.name.text = look.short
-        h.name.setBackgroundColor(look.color)
-        h.name.setTextColor(Color.WHITE)
+        h.name.setBackgroundColor(Color.TRANSPARENT)
+        h.name.setTextColor(if (sel) Color.parseColor("#E9CE8C") else Color.parseColor("#EDEAE4"))
         h.card.contentDescription = look.name
         h.card.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

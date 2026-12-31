@@ -50,15 +50,15 @@ class OverlayView @JvmOverloads constructor(
     private var focusLocked = false
     private var focusAnim: ValueAnimator? = null
 
-    private val accent = Color.parseColor("#F2C94C")
+    private val accent = Color.parseColor("#E9CE8C")
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(80, 255, 255, 255); strokeWidth = dp(0.8f)
+        color = Color.argb(64, 237, 234, 228); strokeWidth = dp(0.7f)
     }
     private val levelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = dp(2.2f); strokeCap = Paint.Cap.ROUND
     }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = dp(1.4f); color = Color.WHITE
+        style = Paint.Style.STROKE; strokeWidth = dp(1.2f); color = Color.parseColor("#EDEAE4")
     }
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1f) }
     private val jointPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -66,7 +66,7 @@ class OverlayView @JvmOverloads constructor(
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
     private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#050505") }
     private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(150, 255, 255, 255); strokeWidth = dp(1f); strokeCap = Paint.Cap.ROUND
+        color = Color.argb(130, 237, 234, 228); strokeWidth = dp(1f); strokeCap = Paint.Cap.ROUND
     }
 
     fun setAspect(shortSide: Int, longSide: Int) {
@@ -146,8 +146,8 @@ class OverlayView @JvmOverloads constructor(
         if (levelOn) {
             // horizon level: segmented line with joints, inside a fixed open ring; green when level
             val level = abs(levelDeg) < 1f
-            val col = if (level) accent else Color.argb(200, 255, 255, 255)
-            arcPaint.color = Color.argb(120, 255, 255, 255)
+            val col = if (level) accent else Color.argb(190, 237, 234, 228)
+            arcPaint.color = Color.argb(100, 237, 234, 228)
             arcRect.set(cx - ringR, cy - ringR, cx + ringR, cy + ringR)
             canvas.drawArc(arcRect, 200f, 140f, false, arcPaint)
             canvas.drawArc(arcRect, 20f, 140f, false, arcPaint)
@@ -160,7 +160,7 @@ class OverlayView @JvmOverloads constructor(
             canvas.drawLine(cx - half, cy, cx - joint - gap, cy, levelPaint)
             canvas.drawLine(cx - joint + gap, cy, cx + joint - gap, cy, levelPaint)
             canvas.drawLine(cx + joint + gap, cy, cx + half, cy, levelPaint)
-            jointPaint.color = Color.WHITE
+            jointPaint.color = Color.parseColor("#EDEAE4")
             canvas.drawCircle(cx - joint, cy, dp(2.4f), jointPaint)
             canvas.drawCircle(cx + joint, cy, dp(2.4f), jointPaint)
             jointPaint.color = col
@@ -171,7 +171,7 @@ class OverlayView @JvmOverloads constructor(
         if (focusAlpha > 0f && focusX >= 0f) {
             val a = (focusAlpha * 255).toInt().coerceIn(0, 255)
             ring.alpha = a
-            ring.color = if (focusLocked) accent else Color.WHITE
+            ring.color = if (focusLocked) accent else Color.parseColor("#EDEAE4")
             ring.alpha = a
             val r = dp(30f) * focusScale
             canvas.drawCircle(focusX, focusY, r, ring)
@@ -189,7 +189,7 @@ class OverlayView @JvmOverloads constructor(
         Borders.draw(canvas, frame.left, frame.top, frame.width(), frame.height(), border)
 
         // rounded frame corners, inset on the matte black deck like the reference design
-        val rad = dp(26f)
+        val rad = dp(28f)
         corners.reset()
         corners.fillType = Path.FillType.EVEN_ODD
         corners.addRect(frame, Path.Direction.CW)

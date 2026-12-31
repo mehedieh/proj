@@ -4,16 +4,16 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="#050505">
 
     <TextView
         android:id="@+id/backButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="‹ CAMERA"
-        android:textColor="#FFFFFF"
+        android:textColor="#EDEAE4"
         android:textSize="14sp"
-        android:fontFamily="monospace"
+        android:fontFamily="sans-serif"
         android:padding="18dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
@@ -26,10 +26,10 @@
         android:maxLines="1"
         android:ellipsize="end"
         android:text="FILM ROLL"
-        android:textColor="#FFFFFF"
+        android:textColor="#EDEAE4"
         android:textSize="12sp"
         android:letterSpacing="0.15"
-        android:fontFamily="monospace"
+        android:fontFamily="sans-serif"
         app:layout_constraintTop_toTopOf="@id/backButton"
         app:layout_constraintBottom_toBottomOf="@id/backButton"
         app:layout_constraintStart_toEndOf="@id/backButton"
@@ -63,7 +63,7 @@
         android:text="NO PHOTOS YET"
         android:textColor="#80FFFFFF"
         android:textSize="13sp"
-        android:fontFamily="monospace"
+        android:fontFamily="sans-serif"
         android:visibility="gone"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"

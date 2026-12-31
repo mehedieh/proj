@@ -140,7 +140,7 @@ class MergeActivity : AppCompatActivity() {
 
     private fun pill(t: String, accent: Boolean = false, click: () -> Unit) = TextView(this).apply {
         text = t; textSize = 12f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); gravity = Gravity.CENTER
-        setTextColor(if (accent) Color.parseColor("#D4F56A") else Color.WHITE)
+        setTextColor(if (accent) Color.parseColor("#E9CE8C") else Color.WHITE)
         setBackgroundResource(if (accent) R.drawable.pill_btn_accent else R.drawable.pill_btn)
         isClickable = true; isFocusable = true
         setOnClickListener { if (!busy) click() }
@@ -149,8 +149,8 @@ class MergeActivity : AppCompatActivity() {
     private fun refresh() {
         modeHdr.setBackgroundResource(if (mode == 0) R.drawable.pill_btn_accent else R.drawable.pill_btn)
         modePano.setBackgroundResource(if (mode == 1) R.drawable.pill_btn_accent else R.drawable.pill_btn)
-        modeHdr.setTextColor(if (mode == 0) Color.parseColor("#D4F56A") else Color.WHITE)
-        modePano.setTextColor(if (mode == 1) Color.parseColor("#D4F56A") else Color.WHITE)
+        modeHdr.setTextColor(if (mode == 0) Color.parseColor("#E9CE8C") else Color.WHITE)
+        modePano.setTextColor(if (mode == 1) Color.parseColor("#E9CE8C") else Color.WHITE)
         about.text = if (mode == 0)
             "HDR: pick 2–5 photos of the same scene at different exposures (hold the phone steady). They are aligned and blended so both shadows and highlights keep detail."
         else

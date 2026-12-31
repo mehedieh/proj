@@ -1,7 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- dark pill over the frame / in the top bar -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="22dp" />
-    <solid android:color="#CC1C1C1C" />
-    <stroke android:width="1dp" android:color="#33FFFFFF" />
-</shape>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><corners android:radius="999dp" /><solid android:color="#E61A1A1A" /></shape>
