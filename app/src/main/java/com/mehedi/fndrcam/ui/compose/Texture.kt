@@ -5,11 +5,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
@@ -112,8 +115,23 @@ fun Modifier.matteInnerEdge(
         else -> Color.Black.copy(alpha = 0.34f)
     }
     val band = minOf(size.height * 0.34f, 14.dp.toPx())
-    clipRect(top = 0f, bottom = band) { drawOutline(outline, topColor, style = stroke) }
+    clipRect(top = 0f, bottom = band) { strokeOutline(outline, topColor, stroke) }
     clipRect(top = size.height - band, bottom = size.height) {
-        drawOutline(outline, bottomColor, style = stroke)
+        strokeOutline(outline, bottomColor, stroke)
+    }
+}
+
+/** Stroke a shape [Outline] (DrawScope has no drawOutline in this Compose version). */
+private fun DrawScope.strokeOutline(outline: Outline, color: Color, stroke: Stroke) {
+    when (outline) {
+        is Outline.Rectangle -> drawRect(color, outline.rect.topLeft, outline.rect.size, style = stroke)
+        is Outline.Rounded -> drawRoundRect(
+            color,
+            Offset(outline.roundRect.left, outline.roundRect.top),
+            Size(outline.roundRect.width, outline.roundRect.height),
+            outline.roundRect.topLeftCornerRadius,
+            style = stroke
+        )
+        is Outline.Generic -> drawPath(outline.path, color, style = stroke)
     }
 }

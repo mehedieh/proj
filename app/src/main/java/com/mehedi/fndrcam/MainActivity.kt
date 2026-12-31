@@ -1186,7 +1186,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 tv.background = null
                 tv.textSize = 12.5f
-                tv.typeface = AppFonts.regular(context)
+                tv.typeface = AppFonts.regular(this)
                 tv.setTextColor(Color.argb(175, 237, 234, 228))
                 tv.text = zoomLabel("\n", plainStop(zoomStops[i]))
             }
@@ -1752,7 +1752,7 @@ class MainActivity : AppCompatActivity() {
                 contentDescription = label
                 setChecked(checked(), animate = false)
                 isEnabled = enabled()
-                onToggle = { onToggle(); post { setChecked(checked()); isEnabled = enabled() } }
+                this.onToggle = { onToggle(); post { setChecked(checked()); isEnabled = enabled() } }
             }
             r.addView(l); r.addView(sw)
             list.addView(r)
@@ -2228,7 +2228,7 @@ class MainActivity : AppCompatActivity() {
             val sw = MatteSwitch(this).apply {
                 contentDescription = label
                 setChecked(checked(), animate = false)
-                onToggle = { onToggle(); post { setChecked(checked()) } }
+                this.onToggle = { onToggle(); post { setChecked(checked()) } }
             }
             refresh.add { sw.setChecked(checked()) }
             r.addView(l); r.addView(sw)
