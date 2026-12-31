@@ -113,7 +113,7 @@ class GalleryActivity : AppCompatActivity() {
     private fun refreshHeader() {
         b.photosTabLabel.text = "PHOTOS · ${photos.size}"
         b.videosTabLabel.text = "VIDEOS · ${videos.size}"
-        b.empty.text = if (videosTab) "NO VIDEOS YET\nRecord one with the VIDEO switch" else "NO PHOTOS YET"
+        b.empty.text = if (videosTab) "NO VIDEOS YET\nRecord one with the VIDEO switch" else "NO PHOTOS YET\nTake one with the shutter"
         b.empty.gravity = android.view.Gravity.CENTER
         b.empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         b.title.text = if (videosTab) {

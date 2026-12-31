@@ -132,7 +132,7 @@ fun MatteIconButton(
                 }
             )
             if (label != null) Text(label, color = if (active) CamTokens.Ink else CamTokens.Muted,
-                fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
+                fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
                 maxLines = 1)
         }
         if (active && !primary && label == null) {
@@ -159,7 +159,7 @@ fun MatteChip(
         contentDescription = text
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -177,7 +177,7 @@ fun MatteChip(
                 },
                 fontSize = 11.sp,
                 fontWeight = if (active || primary) FontWeight.SemiBold else FontWeight.Medium,
-                letterSpacing = 0.4.sp, maxLines = 1
+                letterSpacing = 0.2.sp, maxLines = 1, softWrap = false
             )
         }
     }

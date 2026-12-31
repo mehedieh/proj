@@ -152,7 +152,7 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun ActivityEditorBinding.backButtonSetup() {
-        backBtn.setOnClickListener { finish() }
+        backBtn.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
     }
 
     /** Back closes an open tool first, then leaves the editor (edits are saved). Android 16-safe. */

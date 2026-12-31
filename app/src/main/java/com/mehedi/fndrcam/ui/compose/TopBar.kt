@@ -70,11 +70,11 @@ fun CameraTopBar(
             verticalAlignment = Alignment.CenterVertically) {
             MatteChip("FLASH", { onFlashMode((flashMode + 1) % 4) },
                 icon = CamIcons.Flash, active = flashMode > 0,
-                modifier = Modifier.weight(1f))
+                modifier = Modifier.weight(1.05f))
             MatteChip("AE/AF LOCK", onModeChip, icon = CamIcons.Lock,
-                modifier = Modifier.weight(1f))
+                modifier = Modifier.weight(1.4f))
             MatteChip(focusLabel, onFocusToggle,
-                active = focusLabel == "MF", modifier = Modifier.weight(1f))
+                active = focusLabel == "MF", modifier = Modifier.weight(0.75f))
         }
         MatteIconButton(CamIcons.Expand, "Clean view", onClean,
             width = 52.dp, height = 52.dp)

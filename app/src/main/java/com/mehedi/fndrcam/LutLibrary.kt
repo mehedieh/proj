@@ -45,6 +45,9 @@ object LutLibrary {
             // so the saved photo is exactly the LUT at the recipe intensity).
             Look("bali_sunset", "BALI SUNSET", "BALI", "cube-asset:luts/bali_sunset.cube", false, c("#E8762B")),
             Look("bali_daylight", "BALI DAYLIGHT", "BALI DAY", "cube-asset:luts/bali_sunset_daylight_v2.cube", false, c("#1F8A80")),
+            // Midnight 2027 (bundled 33-point .cube, pure colour: deep teal-blue
+            // shadows, warm golden highlights for night/fireworks/street lights).
+            Look("midnight_2027", "MIDNIGHT 2027", "MDNT", "cube-asset:luts/midnight_2027.cube", false, c("#1B3A5C")),
             // Fuji film simulations (bundled 25-point .cube LUTs, generated and
             // validated by tools/fuji_sims.py, graded to Mehedi's film samples).
             // The LUTs are pure colour; light default grain below matches the
