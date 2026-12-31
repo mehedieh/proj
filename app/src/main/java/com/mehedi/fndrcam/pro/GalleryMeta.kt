@@ -242,7 +242,7 @@ object GalleryMetaReader {
         if (exif == null) return null
         // getDateTimeOriginal() honours the offset-time tag when present (androidx 1.3+).
         return try {
-            exif.dateTimeOriginal.takeIf { it > 0 }
+            exif.dateTimeOriginal?.takeIf { it > 0L }
         } catch (e: Exception) {
             null
         }

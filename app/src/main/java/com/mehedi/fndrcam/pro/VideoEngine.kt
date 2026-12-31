@@ -9,6 +9,7 @@ import android.hardware.camera2.params.StreamConfigurationMap
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.CamcorderProfile
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaRecorder
@@ -341,10 +342,12 @@ object VideoCapabilities {
                     false
                 } else {
                     try {
-                        val video = info.getCapabilitiesForType(config.codec.mimeType)
-                            .videoCapabilities
-                        video != null &&
-                            video.isSizeAndRateSupported(config.width, config.height, config.fps.toDouble())
+                        val video: MediaCodecInfo.VideoCapabilities? =
+                            info.getCapabilitiesForType(config.codec.mimeType).videoCapabilities
+                        val supported: Boolean = video?.isSizeAndRateSupported(
+                            config.width, config.height, config.fps.toDouble(),
+                        ) ?: false
+                        supported
                     } catch (e: Exception) {
                         false
                     }

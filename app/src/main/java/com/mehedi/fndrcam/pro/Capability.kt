@@ -667,11 +667,13 @@ object Capability {
             profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
                 profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 ||
                 profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus
+        // Android only defines AV1 Main8/Main10 (+HDR10 variants); there are
+        // no Main12/High profile constants, so unknown vendor profile ints
+        // are not claimed as 10-bit.
         VideoCodec.AV1 ->
             profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10 ||
-                profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain12 ||
-                profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileHigh10 ||
-                profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileHigh12
+                profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10 ||
+                profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10Plus
     }
 
     private fun profileName(codec: VideoCodec, profile: Int): String = when (codec) {
@@ -698,10 +700,8 @@ object Capability {
         VideoCodec.AV1 -> when (profile) {
             MediaCodecInfo.CodecProfileLevel.AV1ProfileMain8 -> "Main8"
             MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10 -> "Main10"
-            MediaCodecInfo.CodecProfileLevel.AV1ProfileMain12 -> "Main12"
-            MediaCodecInfo.CodecProfileLevel.AV1ProfileHigh8 -> "High8"
-            MediaCodecInfo.CodecProfileLevel.AV1ProfileHigh10 -> "High10"
-            MediaCodecInfo.CodecProfileLevel.AV1ProfileHigh12 -> "High12"
+            MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10 -> "Main10HDR10"
+            MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10Plus -> "Main10HDR10Plus"
             else -> "Profile$profile"
         }
     }
