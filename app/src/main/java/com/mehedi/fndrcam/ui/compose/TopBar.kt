@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,10 +46,10 @@ fun LedGrid(flashMode: Int, modifier: Modifier = Modifier) {
 }
 
 /**
- * Matte top bar: settings circle (tap = quick settings, long-press = all settings),
- * flash circle opening a solid popover with the monochromatic 4-stop switch,
- * centred tappable MP | aspect | format pill (real values: resolution cycles,
- * aspect cycles, format toggles RAW), expand circle for clean view.
+ * Reference top bar: tiny settings gear left (tap quick settings, long-press
+ * all settings), centred status text with real values
+ * "LOOK · FORMAT · MP · ASPECT" (each segment tappable), tiny hexagon
+ * right for all settings. Flash lives on the preview edge, as referenced.
  */
 @Composable
 fun CameraTopBar(
@@ -57,116 +58,61 @@ fun CameraTopBar(
     onSettings: () -> Unit, onSettingsLong: () -> Unit,
     onFlashMode: (Int) -> Unit, onFormat: () -> Unit, onAspect: () -> Unit, onRaw: () -> Unit,
     onClean: () -> Unit,
+    lookCode: String = "NTRL", photoFormat: String = "JPG",
+    onPhotoFormat: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var flashOpen by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val modeLabel = listOf("OFF", "AUTO", "ON", "TORCH").getOrElse(flashMode) { "OFF" }
-    // formatLabel is the real capture label, e.g. "12.6MP · RAW" or "48MP".
     val mpLabel = formatLabel.substringBefore("·").trim().ifEmpty { formatLabel }
-    val fileLabel = if (rawOn) "RAW" else "JPG"
+        .replace("MP", " MP")
+    val fileLabel = if (rawOn) "RAW+" + photoFormat else photoFormat
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        modifier.fillMaxWidth().height(44.dp).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        MatteIconButton(
-            CamIcons.Gear, "Quick settings", onSettings,
-            width = 48.dp, height = 48.dp, onLongClick = onSettingsLong
-        )
-        Box {
-            MatteIconButton(
-                CamIcons.Flash, "Flash mode, $modeLabel", { flashOpen = !flashOpen },
-                width = 48.dp, height = 48.dp, active = flashMode > 0, enabled = flashEnabled
-            )
-            if (flashOpen) {
-                Popup(
-                    alignment = Alignment.TopStart,
-                    offset = IntOffset(0, with(density) { 56.dp.roundToPx() }),
-                    onDismissRequest = { flashOpen = false },
-                    properties = PopupProperties(focusable = true)
-                ) {
-                    MatteSurface(Modifier.width(252.dp), RoundedCornerShape(CamTokens.PanelCorner)) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "FLASH", color = CamTokens.Muted, fontSize = 9.sp,
-                                    fontWeight = FontWeight.Medium, letterSpacing = 1.6.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                LedGrid(flashMode)
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    modeLabel, color = if (flashMode > 0) CamTokens.Ink else CamTokens.Muted,
-                                    fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp
-                                )
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            SkeuoMultiSwitch(
-                                listOf("OFF", "AUTO", "ON", "TORCH"), flashMode,
-                                onSelect = { onFlashMode(it) },
-                                enabled = flashEnabled, width = 220.dp,
-                                contentDescription = "Flash mode"
-                            )
-                        }
-                    }
-                }
-            }
+        Box(Modifier.size(44.dp)
+            .semantics { contentDescription = "Quick settings" }
+            .clickable(interactionSource = remember { MutableInteractionSource() },
+                indication = null, onClick = onSettings),
+            contentAlignment = Alignment.Center) {
+            Icon(CamIcons.Gear, null, Modifier.size(17.dp), tint = CamTokens.Ink)
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 9.dp)
+                .size(4.dp).background(RefOrange, RoundedCornerShape(999.dp)))
         }
-        // Centred real MP | aspect | format pill; each segment is its own tap target.
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            MatteSurface(Modifier.height(48.dp), RoundedCornerShape(CamTokens.PillCorner)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TopSegment(mpLabel, "Resolution $mpLabel", true, onFormat)
-                    TopDivider()
-                    TopSegment(aspectLabel, "Aspect ratio $aspectLabel", false, onAspect)
-                    TopDivider()
-                    TopSegment(fileLabel, "Format $fileLabel", rawOn, onRaw, enabled = rawEnabled)
-                }
-            }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            StatusSegment(lookCode, "Look $lookCode", onSettings)
+            StatusDot()
+            StatusSegment(fileLabel, "Format $fileLabel", onPhotoFormat)
+            StatusDot()
+            StatusSegment(mpLabel, "Resolution $mpLabel", onFormat)
+            StatusDot()
+            StatusSegment(aspectLabel, "Aspect ratio $aspectLabel", onAspect)
         }
-        MatteIconButton(
-            CamIcons.Expand, "Clean view", onClean,
-            width = 48.dp, height = 48.dp
-        )
+        Box(Modifier.size(44.dp)
+            .semantics { contentDescription = "All settings" }
+            .clickable(interactionSource = remember { MutableInteractionSource() },
+                indication = null, onClick = onSettingsLong),
+            contentAlignment = Alignment.Center) {
+            Icon(CamIcons.Hexagon, null, Modifier.size(17.dp), tint = CamTokens.Ink)
+        }
     }
 }
 
 @Composable
-private fun TopSegment(
-    text: String, description: String, emphasised: Boolean,
-    onClick: () -> Unit, enabled: Boolean = true
-) {
+private fun StatusSegment(text: String, description: String, onClick: () -> Unit) {
     val haptic = LocalHapticFeedback.current
-    Box(
-        Modifier.height(48.dp)
-            .semantics { contentDescription = description }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null, enabled = enabled
-            ) {
+    Text(text, color = CamTokens.Ink, fontSize = 10.5.sp, fontWeight = FontWeight.Medium,
+        letterSpacing = 0.5.sp, maxLines = 1,
+        modifier = Modifier.semantics { contentDescription = description }
+            .clickable(interactionSource = remember { MutableInteractionSource() },
+                indication = null) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
-            }
-            .padding(horizontal = 11.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text,
-            color = when {
-                !enabled -> CamTokens.Faint
-                emphasised -> CamTokens.Ink
-                else -> CamTokens.Muted
-            },
-            fontSize = 11.sp,
-            fontWeight = if (emphasised) FontWeight.Medium else FontWeight.Normal,
-            letterSpacing = 0.4.sp, maxLines = 1
-        )
-    }
+            }.padding(horizontal = 3.dp, vertical = 10.dp))
 }
 
 @Composable
-private fun TopDivider() {
-    Box(Modifier.width(1.dp).height(18.dp).background(CamTokens.Border))
+private fun StatusDot() {
+    Text("·", color = CamTokens.Muted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
 }
 
 @Preview(name = "MatteTopBar", showBackground = true, backgroundColor = 0xFF060606, widthDp = 393)

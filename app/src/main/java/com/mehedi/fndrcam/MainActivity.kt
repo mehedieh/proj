@@ -42,6 +42,7 @@ import com.mehedi.fndrcam.databinding.ActivityMainBinding
 import androidx.activity.viewModels
 import com.mehedi.fndrcam.ui.compose.*
 import com.mehedi.fndrcam.editor.ui.MatteSwitch
+import com.mehedi.fndrcam.pro.*
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -238,6 +239,33 @@ class MainActivity : AppCompatActivity() {
         set(v) { heldMe = v }
     private var front = false
 
+    // ---------- CKMRA pro: plates / modes / profiles / video ----------
+    private lateinit var profileStore: ProfileStore
+    private lateinit var modeStore: ModeStore
+    private lateinit var plateStore: PlateStore
+    private var plateId = PlateId.PROFESSIONAL
+    private var modeCode = CameraMode.NT
+    private var profileName = ""
+    private var photoFormat = "JPEG"          // JPEG / HEIF / TIFF (RAW is its own toggle)
+    private var clipOn = false
+    private var waveformOn = false
+    private var desqueeze = 1f
+    private var orientationLocked = false
+    private var waveformLevels: List<Float> = emptyList()
+    private var clipLabel = ""
+    private var videoEngine: VideoEngine? = null
+    private var audioMeter: AudioLevelMeter? = null
+    private var audioDb = -60f
+    private var recording = false
+    private var recFile: java.io.File? = null
+    private var videoFps = 30
+    private var videoResLabel = "4K"
+    private var videoCodec = VideoCodec.H264
+    private var videoProfile = VideoProfile.STANDARD
+    private val recTick = object : Runnable {
+        override fun run() { if (recording) { syncCompose(); ui.postDelayed(this, 500) } }
+    }
+
     // ---------- capture ----------
     private var pro = Pro.SS
     private var capturingNow = false
@@ -280,6 +308,16 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, backCallback)
         prefs = getSharedPreferences("ckmra", MODE_PRIVATE)
         loadPrefs()
+        profileStore = ProfileStore(this); modeStore = ModeStore(this); plateStore = PlateStore(this)
+        plateId = plateStore.activeId(); modeCode = modeStore.activeMode()
+        profileName = profileStore.active()?.name ?: ""
+        photoFormat = prefs.getString("photoFormat", "JPEG") ?: "JPEG"
+        clipOn = prefs.getBoolean("clipOn", false)
+        desqueeze = prefs.getFloat("desqueeze", 1f)
+        videoFps = prefs.getInt("videoFps", 30)
+        videoResLabel = prefs.getString("videoRes", "4K") ?: "4K"
+        videoCodec = VideoCodec.entries.firstOrNull { it.name == prefs.getString("videoCodec", "H264") } ?: VideoCodec.H264
+        videoProfile = VideoProfile.entries.firstOrNull { it.name == prefs.getString("videoProfile", "STANDARD") } ?: VideoProfile.STANDARD
 
         sound = MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) }
 
@@ -290,6 +328,13 @@ class MainActivity : AppCompatActivity() {
         b.cameraView.onMeter = { m -> runOnUiThread { onMeter(m) } }
         b.cameraView.onHistogram = { h, off -> runOnUiThread { onHistogram(h, off) } }
         b.cameraView.onThumb = { bmp -> onThumb(bmp) }
+        b.cameraView.onMonitors = { wave, hi, lo -> runOnUiThread {
+            waveformLevels = wave.toList()
+            clipLabel = if (clipOn) String.format(Locale.US, "HI %.1f%% · LO %.1f%%", hi, lo) else ""
+            if (plateId == PlateId.ADVANCED || recording) syncCompose()
+        } }
+        b.cameraView.setClipping(clipOn)
+        b.cameraView.setDesqueeze(desqueeze)
 
         // recipes
         lookAdapter = LookAdapter(
@@ -436,6 +481,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             requestPermission.launch(Manifest.permission.CAMERA)
         }
+        applyPreviewFrame()
         orientationListener?.let { if (it.canDetectOrientation()) it.enable() }
         loadLatestThumb()
         updateShotsLeft()
@@ -445,6 +491,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        if (recording) stopRecording()
         cancelCountdown()
         ui.removeCallbacks(refreshThumbs)
         orientationListener?.disable()
@@ -542,7 +589,19 @@ class MainActivity : AppCompatActivity() {
                 onClean = { setCleanUi(!cleanUi) },
                 onFlashMode = { setFlashMode(it) },
                 onGridSwitch = { on -> setGridSwitch(on) },
-                onHist = { setHistOn(!histOn) }
+                onHist = { setHistOn(!histOn) },
+                onPlateSelect = { label -> plateId = plateStore.setActive(when (label) { "MIN" -> PlateId.MINIMAL; "ADV" -> PlateId.ADVANCED; else -> PlateId.PROFESSIONAL }).id; syncCompose() },
+                onPlate = { plateId = plateStore.cycle().id; toast("Action Plate: " + plateId.name.lowercase(Locale.US).replaceFirstChar { it.uppercase() }); syncCompose() },
+                onModeCode = { code -> setModeCode(CameraMode.fromCode(code)) },
+                onProfile = { showProfiles() },
+                onExposurePriority = { setExposurePriority(it) },
+                onFocusToggle = { toggleFocusMode() },
+                onPhotoFormat = {
+                    photoFormat = when (photoFormat) { "JPEG" -> "HEIF"; "HEIF" -> "TIFF"; else -> "JPEG" }
+                    prefs.edit().putString("photoFormat", photoFormat).apply()
+                    toast("Graded photos save as " + photoFormat)
+                    syncCompose()
+                }
             ))
         }
         composeReady = true
@@ -623,7 +682,21 @@ class MainActivity : AppCompatActivity() {
             showLooks = slot == Slot.LOOKS, customLabel = "C${customSlot + 1}",
             aspectLabel = aspects[aspectIdx].first, clean = cleanUi,
             histogram = histogramLevels, histOn = histOn,
-            galleryBitmap = galleryBitmap, shotCount = sessionShots, capturing = capturingNow
+            galleryBitmap = galleryBitmap, shotCount = sessionShots, capturing = capturingNow,
+            plateLabel = when (plateId) { PlateId.PROFESSIONAL -> "PRO"; PlateId.MINIMAL -> "MIN"; PlateId.ADVANCED -> "ADV" },
+            modeCode = modeCode.code, profileName = profileName,
+            lookCode = (currentLook()?.short ?: "NTRL").uppercase(Locale.US).take(6),
+            lookIntensity = (fx.intensity * 100).roundToInt().coerceIn(0, 100),
+            profileCode = profileName.split(' ', '-', '_')
+                .filter { it.isNotEmpty() }.take(2)
+                .joinToString("") { it.first().uppercaseChar().toString() }
+                .ifEmpty { "SK" },
+            exposurePriority = when { fullManual() -> "M"; !ssAuto -> "S"; !isoAuto -> "I"; else -> "A" },
+            focusLabel = if (focusAuto) "AF" else "MF",
+            photoFormat = if (photoFormat == "JPEG") "JPG" else photoFormat,
+            recording = recording,
+            recLabel = videoEngine?.let { VideoStorage.formatElapsedMs(it.elapsedMs()) } ?: "",
+            audioDb = audioDb, waveform = waveformLevels, clipLabel = clipLabel
         ))
     }
 
@@ -784,6 +857,54 @@ class MainActivity : AppCompatActivity() {
         }
         updateParamBtn()
         updateExposureKeys()
+    }
+
+    /** M/S/I/A exposure priority from the reference plate. Real session state. */
+    private fun setExposurePriority(priority: String) {
+        if (caps?.manualSupported != true && priority != "A") {
+            toast("Manual exposure not supported on this camera"); return
+        }
+        when (priority) {
+            "M" -> {
+                if (ssList.isNotEmpty()) { ssAuto = false
+                    b.cameraView.setShutterManual((ssList[ssIdx] * 1e9).toLong()) }
+                if (isoList.isNotEmpty()) { isoAuto = false
+                    b.cameraView.setIsoManual(isoList[isoIdx]) }
+            }
+            "S" -> {
+                if (ssList.isNotEmpty()) { ssAuto = false
+                    b.cameraView.setShutterManual((ssList[ssIdx] * 1e9).toLong()) }
+                isoAuto = true; b.cameraView.setIsoManual(null)
+            }
+            "I" -> {
+                ssAuto = true; b.cameraView.setShutterManual(null)
+                if (isoList.isNotEmpty()) { isoAuto = false
+                    b.cameraView.setIsoManual(isoList[isoIdx]) }
+            }
+            else -> {
+                ssAuto = true; isoAuto = true
+                b.cameraView.setShutterManual(null); b.cameraView.setIsoManual(null)
+            }
+        }
+        toast(when (priority) { "M" -> "Manual exposure"; "S" -> "Shutter priority"
+            "I" -> "ISO priority"; else -> "Auto exposure" })
+        configureProDial(); updateEvCard(); updateExposureKeys(); syncCompose()
+    }
+
+    /** AF/MF pill: toggles autofocus / manual focus at the current distance. */
+    private fun toggleFocusMode() {
+        if (focusAuto) {
+            if (caps?.focusManual != true) { toast("Manual focus not supported"); return }
+            focusAuto = false
+            b.cameraView.setManualFocus(focusIdx / 100f)
+            if (tapFocusActive) releaseFocus()
+            toast("Manual focus")
+        } else {
+            focusAuto = true
+            b.cameraView.setManualFocus(null)
+            toast("Autofocus")
+        }
+        updatePeaking(); updateExposureKeys(); syncCompose()
     }
 
     /** AE key: back to auto exposure when shutter or ISO is manual, otherwise AE/AF lock at the centre. */
@@ -1210,6 +1331,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- shutter ----------
     private fun onShutter() {
+        if (modeCode == CameraMode.MO) { toggleRecording(); return }
         if (meAutoLeft > 0) {
             meAutoLeft = 0; ui.removeCallbacks(meAutoShot); toast("Auto exposures stopped"); return
         }
@@ -1273,7 +1395,8 @@ class MainActivity : AppCompatActivity() {
             aspectLong = long,
             aspectShort = short,
             keepOriginal = keepOriginal,
-            multi = if (meOn) meSessionOrNew() else null
+            multi = if (meOn) meSessionOrNew() else null,
+            format = photoFormat
         )
         val me = spec.multi
         if (me != null) {
@@ -1647,8 +1770,19 @@ class MainActivity : AppCompatActivity() {
         b.rawChip.alpha = if (caps?.rawAvailable == false) 0.45f else 1f
     }
 
+    /** Fixed preview frame: top-bar + fixed deck insets, plate-independent. */
+    private fun applyPreviewFrame() {
+        val dm = resources.displayMetrics
+        val screenDp = dm.heightPixels / dm.density
+        val topPx = (PreviewFrame.TOP_BAR_DP * dm.density).toInt()
+        val bottomPx = (PreviewFrame.deckHeightDp(screenDp) * dm.density).toInt()
+        b.cameraView.setPreviewInsets(topPx, bottomPx)
+        b.overlay.setPreviewInsets(topPx, bottomPx)
+    }
+
     private fun applyAspect() {
         val (_, long, short) = aspects[aspectIdx]
+        applyPreviewFrame()
         b.cameraView.setAspect(short, long)
         b.overlay.setAspect(short, long)
         b.overlay.hideFocus()
@@ -1813,6 +1947,58 @@ class MainActivity : AppCompatActivity() {
         row("IMPORT .CUBE LUT", { "+" }) { dialog.dismiss(); launchImport() }
         if (BuildConfig.SHOW_DONATE) {
             row("BUY ME A COFFEE", { "›" }) { dialog.dismiss(); com.mehedi.fndrcam.editor.ui.Sheets.coffee(this) }
+        }
+        row("ACTION PLATE", { plateId.name }) {
+            plateId = plateStore.cycle().id; syncCompose()
+        }
+        row("PROFILES", { profileName.ifEmpty { "—" } }) { dialog.dismiss(); showProfiles() }
+        row("PHOTO FORMAT", { photoFormat }) {
+            photoFormat = when (photoFormat) { "JPEG" -> "HEIF"; "HEIF" -> "TIFF"; else -> "JPEG" }
+            prefs.edit().putString("photoFormat", photoFormat).apply()
+            toast("Graded photos save as " + photoFormat + if (photoFormat == "HEIF") " (.heic)" else "")
+        }
+        row("VIDEO", { videoResLabel + " · " + videoFps + "fps · " + videoCodec.name }) {
+            videoResLabel = when (videoResLabel) { "4K" -> "1080p"; "1080p" -> "720p"; else -> "4K" }
+            prefs.edit().putString("videoRes", videoResLabel).apply()
+        }
+        row("VIDEO FPS", { videoFps.toString() }) {
+            videoFps = when (videoFps) { 24 -> 25; 25 -> 30; 30 -> 60; else -> 24 }
+            prefs.edit().putInt("videoFps", videoFps).apply()
+        }
+        row("VIDEO CODEC", { videoCodec.name }) {
+            videoCodec = VideoCodec.entries[(videoCodec.ordinal + 1) % VideoCodec.entries.size]
+            prefs.edit().putString("videoCodec", videoCodec.name).apply()
+            toast("Codec availability is device-dependent; unsupported combos are refused, not faked")
+        }
+        row("VIDEO PROFILE", { videoProfile.displayName }) {
+            videoProfile = VideoProfile.entries[(videoProfile.ordinal + 1) % VideoProfile.entries.size]
+            prefs.edit().putString("videoProfile", videoProfile.name).apply()
+            toast(videoProfile.description)
+        }
+        switchRow("CLIPPING WARNINGS", { clipOn }) {
+            clipOn = !clipOn; b.cameraView.setClipping(clipOn)
+            prefs.edit().putBoolean("clipOn", clipOn).apply(); syncCompose()
+        }
+        row("ANAMORPHIC DESQUEEZE", { if (desqueeze == 1f) "OFF" else desqueeze.toString() + "x" }) {
+            desqueeze = when (desqueeze) { 1f -> 1.33f; 1.33f -> 1.5f; else -> 1f }
+            b.cameraView.setDesqueeze(desqueeze)
+            prefs.edit().putFloat("desqueeze", desqueeze).apply()
+            toast("Preview desqueeze only; recorded file is not stretched")
+        }
+        switchRow("ORIENTATION LOCK", { orientationLocked }) {
+            orientationLocked = !orientationLocked
+            requestedOrientation = if (orientationLocked)
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        row("CAPABILITIES", { "›" }) {
+            dialog.dismiss()
+            val lines = try {
+                Capability.reports(this).flatMap { it.summaryLines() }
+            } catch (e: Exception) { listOf("Capability check failed: " + e.message) }
+            AlertDialog.Builder(this).setTitle("CKMRA capabilities")
+                .setMessage(lines.joinToString("\n"))
+                .setPositiveButton("Close", null).show()
         }
         row("ABOUT", { "›" }) { dialog.dismiss(); openAbout() }
 
@@ -2007,6 +2193,201 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun tickHaptic(v: View) { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+
+
+    // ---------- CKMRA pro: modes / profiles / video ----------
+    private fun setModeCode(mode: CameraMode) {
+        if (recording && mode != CameraMode.MO) stopRecording()
+        modeCode = mode
+        modeStore.setActiveMode(mode)
+        modeStore.profileId(mode)?.let { id -> profileStore.get(id)?.let { applyProfile(it, announce = false) } }
+        toast(modeStore.name(mode) + " mode" + if (mode == CameraMode.MO) " · shutter records video" else "")
+        syncCompose()
+    }
+
+    private fun applyProfile(p: CameraProfile, announce: Boolean = true) {
+        profileStore.setActive(p.id)
+        profileName = p.name
+        modeCode = p.mode; modeStore.setActiveMode(p.mode)
+        plateId = p.plateId; plateStore.setActive(p.plateId)
+        p.lookId?.let { id -> looks.firstOrNull { it.id == id }?.let { applyLook(it, fromUser = true) } }
+        aspects.indexOfFirst { it.first == p.aspect }.takeIf { it >= 0 }?.let { aspectIdx = it; applyAspect() }
+        photoFormat = when (p.format) {
+            CaptureFormat.HEIF, CaptureFormat.RAW_HEIF -> "HEIF"
+            else -> "JPEG"
+        }
+        if (p.format.includesRaw && !rawOn && caps?.rawAvailable == true) toggleRaw()
+        if (!p.format.includesRaw && rawOn) toggleRaw()
+        val c = caps
+        if (c != null && c.evStep > 0) {
+            evSteps = (p.ev / c.evStep).roundToInt().coerceIn(c.evMin, c.evMax)
+            b.cameraView.setEvSteps(evSteps); configureEvDial()
+        }
+        when (p.wbMode) {
+            WbMode.AUTO -> setWbAuto()
+            WbMode.KELVIN -> onWbPad(p.kelvin ?: 5600, p.tint, true)
+            else -> {
+                val awb = when (p.wbMode) {
+                    WbMode.DAYLIGHT -> CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT
+                    WbMode.CLOUDY -> CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+                    WbMode.SHADE -> CameraMetadata.CONTROL_AWB_MODE_SHADE
+                    WbMode.TUNGSTEN -> CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT
+                    else -> CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT
+                }
+                if (supportedWbPresets().any { it.first == awb }) setWbPreset(awb)
+                else onWbPad(p.kelvin ?: 5600, p.tint, true)
+            }
+        }
+        if (caps?.manualSupported == true) {
+            if (p.iso != null && isoList.isNotEmpty()) {
+                isoIdx = isoList.indices.minByOrNull { abs(isoList[it] - p.iso) } ?: 0
+                isoAuto = false; b.cameraView.setIsoManual(isoList[isoIdx])
+            } else { isoAuto = true; b.cameraView.setIsoManual(null) }
+            if (p.shutterNs != null && ssList.isNotEmpty()) {
+                val secs = p.shutterNs / 1e9
+                ssIdx = ssList.indices.minByOrNull { abs(ssList[it] - secs) } ?: 0
+                ssAuto = false; b.cameraView.setShutterManual((ssList[ssIdx] * 1e9).toLong())
+            } else { ssAuto = true; b.cameraView.setShutterManual(null) }
+        }
+        if (p.focusMode == FocusMode.MANUAL && caps?.focusManual == true) {
+            focusAuto = false; focusIdx = 50
+            b.cameraView.setManualFocus(0.5f)
+        } else { focusAuto = true; b.cameraView.setManualFocus(null) }
+        videoFps = p.videoFps; videoResLabel = p.videoResolutionLabel
+        videoCodec = p.videoCodec
+        prefs.edit().putString("photoFormat", photoFormat).putInt("videoFps", videoFps)
+            .putString("videoRes", videoResLabel).putString("videoCodec", videoCodec.name).apply()
+        updateExposureKeys(); updateChips(); savePrefs()
+        if (announce) toast("Profile: " + p.name)
+        syncCompose()
+    }
+
+    private fun currentAsProfile(name: String): CameraProfile = CameraProfile(
+        id = "", name = name, mode = modeCode,
+        format = when {
+            rawOn && photoFormat == "HEIF" -> CaptureFormat.RAW_HEIF
+            rawOn -> CaptureFormat.RAW_JPEG
+            photoFormat == "HEIF" -> CaptureFormat.HEIF
+            else -> CaptureFormat.JPEG
+        },
+        resolutionLabel = resList.getOrNull(resIdx)?.label ?: "",
+        aspect = aspects[aspectIdx].first, lookId = lookId,
+        wbMode = when {
+            wbPreset != null -> WbMode.DAYLIGHT
+            wbKelvin != null -> WbMode.KELVIN
+            else -> WbMode.AUTO
+        },
+        kelvin = wbKelvin, tint = wbTint,
+        iso = if (isoAuto) null else isoList.getOrNull(isoIdx),
+        shutterNs = if (ssAuto) null else ssList.getOrNull(ssIdx)?.let { (it * 1e9).toLong() },
+        ev = evValue().toFloat(),
+        focusMode = if (focusAuto) FocusMode.AUTO else FocusMode.MANUAL,
+        videoFps = videoFps, videoResolutionLabel = videoResLabel,
+        videoCodec = videoCodec, plateId = plateId
+    )
+
+    private fun showProfiles() {
+        val profiles = profileStore.list()
+        val labels = profiles.map { p ->
+            (if (p.name == profileName) "● " else "○ ") + p.name + "  ·  " + p.mode.code +
+                "  ·  " + (p.lookId ?: "natural")
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("CKMRA Profiles")
+            .setItems(labels) { _, which -> applyProfile(profiles[which]) }
+            .setPositiveButton("Save current") { _, _ ->
+                val input = android.widget.EditText(this).apply { hint = "Profile name" }
+                AlertDialog.Builder(this).setTitle("Save profile").setView(input)
+                    .setPositiveButton("Save") { _, _ ->
+                        val name = input.text.toString().ifBlank { "Profile " + (profiles.size + 1) }
+                        val saved = profileStore.create(currentAsProfile(name))
+                        applyProfile(saved)
+                    }
+                    .setNegativeButton("Cancel", null).show()
+            }
+            .setNeutralButton("Duplicate active") { _, _ ->
+                profileStore.active()?.let { profileStore.duplicate(it.id); toast("Duplicated " + it.name) }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun toggleRecording() { if (recording) stopRecording() else startRecording() }
+
+    private fun startRecording() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermission.launch(Manifest.permission.RECORD_AUDIO)
+            toast("Microphone permission needed for video audio — tap shutter again after allowing")
+            return
+        }
+        val (w, h) = when (videoResLabel) {
+            "4K" -> 3840 to 2160; "1080p" -> 1920 to 1080; else -> 1280 to 720
+        }
+        val dir = java.io.File(getExternalFilesDir(null), "CKMRA/Video").apply { mkdirs() }
+        val file = java.io.File(dir, "CKMRA_" + System.currentTimeMillis() + ".mp4")
+        try {
+            val engine = VideoEngine()
+            val config = VideoConfig.recommended(w, h, videoFps, videoCodec,
+                audioEnabled = true, profile = videoProfile)
+            val surface = engine.prepare(this, config, file)
+            videoEngine = engine; recFile = file
+            b.cameraView.setVideoSurface(surface, videoFps)
+            // session rebuild is async on the GL thread; start once it has had a beat
+            ui.postDelayed({
+                try {
+                    engine.start(); recording = true
+                    audioMeter = AudioLevelMeter().also { m ->
+                        m.start(this) { level -> runOnUiThread { audioDb = level.rmsDbFs.toFloat() } }
+                    }
+                    ui.post(recTick); syncCompose()
+                    toast("Recording " + videoResLabel + " " + videoFps + "fps " + videoCodec.name)
+                } catch (e: Exception) {
+                    toast("Video start failed: " + (e.message ?: "unsupported on this lens"))
+                    b.cameraView.setVideoSurface(null, videoFps)
+                    engine.release(); videoEngine = null
+                }
+            }, 700)
+        } catch (e: Exception) {
+            toast("Video not supported at " + videoResLabel + "/" + videoFps + "fps " +
+                videoCodec.name + " on this device — change it in Settings")
+        }
+    }
+
+    private fun stopRecording() {
+        val engine = videoEngine ?: return
+        recording = false
+        ui.removeCallbacks(recTick)
+        audioMeter?.stop(); audioMeter = null
+        val result = try { engine.stop() } catch (e: Exception) { null }
+        b.cameraView.setVideoSurface(null, videoFps)
+        engine.release(); videoEngine = null
+        val file = recFile; recFile = null
+        if (result?.success == true && file != null && file.exists()) {
+            // publish to Movies/CKMRA
+            io.execute {
+                try {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, file.name)
+                        put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                        put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, "Movies/CKMRA")
+                    }
+                    val uri = contentResolver.insert(
+                        android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) contentResolver.openOutputStream(uri)?.use { out ->
+                        file.inputStream().use { it.copyTo(out) }
+                    }
+                    runOnUiThread { toast("Video saved to Movies/CKMRA · " +
+                        VideoStorage.formatElapsedMs(result.durationMs)) }
+                } catch (e: Exception) {
+                    runOnUiThread { toast("Video kept at " + file.absolutePath) }
+                }
+            }
+        } else {
+            file?.delete()
+            toast("Recording discarded (too short or no frames)")
+        }
+        syncCompose()
+    }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 

@@ -248,6 +248,40 @@ object PhotoProcessor {
      * across, then the app's own tags are added. If the bitmap carries an Ultra HDR gain map
      * (Android 14+), Bitmap.compress writes it too.
      */
+    /** JPEG / HEIF / TIFF graded save. HEIF via HeifWriter to a temp file then MediaStore. */
+    fun saveFormatted(ctx: Context, bmp: Bitmap, meta: Meta, baseName: String,
+                      format: String, cameraJpeg: ByteArray? = null): Uri? {
+        if (format == "JPEG") return saveJpeg(ctx, bmp, meta, baseName, cameraJpeg)
+        val ext = if (format == "HEIF") "heic" else "tif"
+        val mime = if (format == "HEIF") "image/heic" else "image/tiff"
+        val uri = insertPending(ctx, "$baseName.$ext", mime) ?: return null
+        return try {
+            if (format == "HEIF") {
+                val tmp = java.io.File(ctx.cacheDir, "$baseName.heic")
+                com.mehedi.fndrcam.pro.Formats.encodeHeifToFile(bmp, tmp)
+                ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                    tmp.inputStream().use { it.copyTo(out) }
+                } ?: throw IllegalStateException("no output stream")
+                tmp.delete()
+            } else {
+                ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                    com.mehedi.fndrcam.pro.Formats.writeTiff(bmp, out,
+                        com.mehedi.fndrcam.pro.TiffMeta(
+                            make = android.os.Build.MANUFACTURER, model = android.os.Build.MODEL,
+                            software = "CKMRA", description = meta.look + " / " + meta.lensLabel,
+                            iso = meta.iso, exposureSeconds = meta.exposureNs?.let { it / 1e9 },
+                            fNumber = meta.fNumber?.toDouble(), focalMm = meta.focalMm?.toDouble(),
+                            focal35Mm = meta.focal35))
+                } ?: throw IllegalStateException("no output stream")
+            }
+            publish(ctx, uri); uri
+        } catch (e: Exception) {
+            e.printStackTrace()
+            try { ctx.contentResolver.delete(uri, null, null) } catch (_: Exception) {}
+            null
+        }
+    }
+
     fun saveJpeg(ctx: Context, bmp: Bitmap, meta: Meta, baseName: String, cameraJpeg: ByteArray? = null): Uri? {
         val cr = ctx.contentResolver
         val uri = insertPending(ctx, "$baseName.jpg", "image/jpeg") ?: return null

@@ -125,9 +125,12 @@ fun TimerControl(
         ) {
             if (!expanded) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(CamIcons.Timer, null, Modifier.size(22.dp),
+                    Icon(CamIcons.Timer, null, Modifier.size(18.dp),
                         tint = if (seconds > 0) CamTokens.Ink else CamTokens.Icon)
-                    if (seconds > 0) Text("${seconds}s", color = CamTokens.Ink, fontSize = 10.sp)
+                    Text(if (seconds > 0) "${seconds}s" else "TIME",
+                        color = if (seconds > 0) CamTokens.Ink else CamTokens.Muted,
+                        fontSize = 7.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp, maxLines = 1)
                 }
             } else {
                 Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {

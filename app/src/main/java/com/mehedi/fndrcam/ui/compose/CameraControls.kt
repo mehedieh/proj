@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
+import com.mehedi.fndrcam.PreviewFrame
 import kotlinx.coroutines.delay
 
 data class CameraUiState(
@@ -48,7 +49,15 @@ data class CameraUiState(
     val lookId: String = "", val showLooks: Boolean = false,
     val customLabel: String = "C1", val aspectLabel: String = "4:3", val clean: Boolean = false,
     val histogram: List<Float> = emptyList(), val histOn: Boolean = true,
-    val galleryBitmap: Bitmap? = null, val shotCount: Int = 0, val capturing: Boolean = false
+    val galleryBitmap: Bitmap? = null, val shotCount: Int = 0, val capturing: Boolean = false,
+    // CKMRA pro: action plate, NT/NO/FM/MO mode, profile, video + monitors
+    val plateLabel: String = "PRO", val modeCode: String = "NT", val profileName: String = "",
+    val recording: Boolean = false, val recLabel: String = "", val audioDb: Float = -60f,
+    val waveform: List<Float> = emptyList(), val clipLabel: String = "",
+    // Reference blueprint fields (real values only)
+    val lookCode: String = "NTRL", val lookIntensity: Int = 100,
+    val profileCode: String = "SK", val exposurePriority: String = "A",
+    val focusLabel: String = "AF", val photoFormat: String = "JPG"
 )
 
 class CameraControlsViewModel : ViewModel() {
@@ -71,7 +80,11 @@ class CameraActions(
     val onSettings: () -> Unit, val onCentre: () -> Unit, val onCustom: () -> Unit, val onCustomLong: () -> Unit,
     val onClean: () -> Unit,
     val onFlashMode: (Int) -> Unit = {}, val onGridSwitch: (Boolean) -> Unit = {},
-    val onHist: () -> Unit = {}
+    val onHist: () -> Unit = {},
+    val onPlate: () -> Unit = {}, val onPlateSelect: (String) -> Unit = {}, val onModeCode: (String) -> Unit = {},
+    val onProfile: () -> Unit = {},
+    val onExposurePriority: (String) -> Unit = {}, val onFocusToggle: () -> Unit = {},
+    val onPhotoFormat: () -> Unit = {}
 )
 
 /**
@@ -93,7 +106,9 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
         LaunchedEffect(expanded, interactionTick) {
             if (expanded != null) { delay(2000); expanded = null }
         }
-        Box(modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier.fillMaxSize()) {
+            // Fixed deck height on every plate/mode: preview frame never moves.
+            val deckHeight = PreviewFrame.deckHeightDp(maxHeight.value).dp
             if (expanded != null) {
                 // Outside-tap scrim below the controls column: taps on empty/preview areas
                 // collapse; only present while expanded so preview focus is untouched otherwise.
@@ -110,86 +125,124 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                         onSettingsLong = actions.onSettings,
                         onFlashMode = actions.onFlashMode,
                         onFormat = actions.onFormat, onAspect = actions.onAspect,
-                        onRaw = actions.onRaw, onClean = actions.onClean
+                        onRaw = actions.onRaw, onClean = actions.onClean,
+                        lookCode = state.lookCode, photoFormat = state.photoFormat,
+                        onPhotoFormat = actions.onPhotoFormat
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                AnimatedVisibility(!state.clean, enter = fadeIn(), exit = fadeOut()) {
-                    FocalStrip(state.zoomStops, state.zoomCur, actions.onZoomStop, actions.onZoomSwipe)
-                }
-                Spacer(Modifier.height(8.dp))
-                // Preview inset shadow where the preview meets the deck.
-                Box(Modifier.fillMaxWidth().height(12.dp).background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.38f))
-                    )
-                ))
-                // Solid matte deck: charcoal tonal falloff + fine grain.
-                Column(Modifier.fillMaxWidth().matteDeck()) {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(CamTokens.BorderSubtle))
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                        AnimatedVisibility(state.showLooks && !state.clean, enter = fadeIn(), exit = fadeOut()) {
-                            FilterStrip(state, actions)
-                        }
-                        if (!state.clean) {
-                            if (state.slider != null) {
-                                SliderPanel(
-                                    state.slider, actions.onSliderFraction,
-                                    actions.onSliderReset, actions.onSliderDone,
-                                    Modifier.fillMaxWidth()
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                ScrollWheel(actions.onWheelStep)
-                            } else {
-                                SsEvPills(state.shutter, state.ev, state.aperture, state.manualSupported, actions.onParam)
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    FilmCircle(state.lookName, actions.onLook, actions.onLookLong)
-                                    WbPill(
-                                        state.kelvin, state.tint, state.wbSupported, actions.onParam,
-                                        Modifier.width(106.dp)
-                                    )
-                                    ExposureReadout(
-                                        state.shutter, state.ev, state.iso, state.aperture,
-                                        state.manualSupported, actions.onParam,
-                                        Modifier.weight(1f)
-                                    )
-                                    TimerControl(
-                                        state.timerSec, expanded == "timer",
-                                        onToggleExpand = {
-                                            expanded = if (expanded == "timer") null else "timer"; interact()
-                                        },
-                                        onSelect = { actions.onTimerSelect(it); interact() },
-                                        onInteract = interact
-                                    )
-                                    ExposureDial(
-                                        state.dialParam, state.dialValueLabel, state.dialAutoActive,
-                                        expanded == "dial",
-                                        onToggleExpand = {
-                                            expanded = if (expanded == "dial") null else "dial"; interact()
-                                        },
-                                        onSelectParam = { actions.onDialParam(it); interact() },
-                                        onStep = { actions.onDialStep(it); interact() },
-                                        onAuto = { actions.onDialAuto(); interact() },
-                                        onInteract = interact
-                                    )
+                // Solid black deck: reference focal row + selected Action Plate.
+                // Fixed height on every plate; preview frame never moves.
+                Column(Modifier.fillMaxWidth().height(deckHeight).background(Color(0xFF060606))) {
+                    if (!state.clean) {
+                        FocalStrip(state.zoomStops, state.zoomCur, actions.onZoomStop,
+                            actions.onZoomSwipe,
+                            exposurePriority = state.exposurePriority,
+                            focusLabel = state.focusLabel, flipEnabled = state.flipEnabled,
+                            onPriority = {
+                                actions.onExposurePriority(
+                                    listOf("A", "M", "S", "I").let {
+                                        it[(it.indexOf(state.exposurePriority) + 1).mod(it.size)] })
+                            },
+                            onFocus = actions.onFocusToggle, onFlip = actions.onFlip)
+                        if (state.slider != null) {
+                            SliderPanel(state.slider, actions.onSliderFraction,
+                                actions.onSliderReset, actions.onSliderDone,
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp))
+                            Spacer(Modifier.height(6.dp))
+                            ScrollWheel(actions.onWheelStep)
+                        } else {
+                            Box(Modifier.padding(horizontal = 8.dp)) {
+                                when (state.plateLabel) {
+                                    "MIN" -> PlateBronze(state, actions) { expanded = "timer"; interact() }
+                                    "ADV" -> PlateTechnical(state, actions) { expanded = "timer"; interact() }
+                                    else -> PlateProfessional(state, actions) { expanded = "timer"; interact() }
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
-                            UtilityRow(state, actions)
-                            Spacer(Modifier.height(2.dp))
+                            // Look chip + tick scale + readout under PRO plate is
+                            // inside the plate; timer/dial expand as overlays.
                         }
-                        BottomRow(
-                            galleryBitmap = state.galleryBitmap, shotCount = state.shotCount,
-                            capturing = state.capturing, mode = state.mode,
-                            flipEnabled = state.flipEnabled,
-                            onGallery = actions.onGallery, onShutter = actions.onShutter,
-                            onFlip = actions.onFlip, onMode = actions.onModeChip
-                        )
                     }
+                }
+            }
+            // Preview-edge indicators (reference): AUTO bottom-left,
+            // flash + AE/AF lock right, timer chip when set.
+            if (!state.clean) {
+                Row(Modifier.align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = deckHeight + 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(CamIcons.Aperture, null, Modifier.size(15.dp), tint = Color.White)
+                    Text(if (state.focusLabel == "MF") "MF" else "AUTO",
+                        color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp)
+                    if (state.timerSec > 0) {
+                        MatteSurface(Modifier.height(28.dp), RoundedCornerShape(999.dp),
+                            onClick = { expanded = "timer"; interact() },
+                            contentDescription = "Timer ${state.timerSec} seconds") {
+                            Text("${state.timerSec}s", color = CamTokens.Ink, fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 9.dp))
+                        }
+                    }
+                }
+                Column(Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = deckHeight + 56.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MatteIconButton(CamIcons.Flash, "Flash mode",
+                        { actions.onFlashMode((state.flashMode + 1) % 4) },
+                        width = 40.dp, height = 40.dp, active = state.flashMode > 0,
+                        enabled = state.flashEnabled)
+                    MatteIconButton(CamIcons.Lock, "AE AF lock", actions.onModeChip,
+                        width = 40.dp, height = 40.dp)
+                }
+            }
+            // Timer wheel / E-WB-AUTO dial expand above the deck (long-press
+            // shutter opens timer; readout/MWB/A open the same parameters).
+            if (expanded != null && !state.clean) {
+                Row(Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = deckHeight + 8.dp).zIndex(30f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom) {
+                    TimerControl(state.timerSec, expanded == "timer",
+                        onToggleExpand = {
+                            expanded = if (expanded == "timer") null else "timer"; interact() },
+                        onSelect = { actions.onTimerSelect(it); interact() },
+                        onInteract = interact)
+                    ExposureDial(state.dialParam, state.dialValueLabel, state.dialAutoActive,
+                        expanded == "dial",
+                        onToggleExpand = {
+                            expanded = if (expanded == "dial") null else "dial"; interact() },
+                        onSelectParam = { actions.onDialParam(it); interact() },
+                        onStep = { actions.onDialStep(it); interact() },
+                        onAuto = { actions.onDialAuto(); interact() },
+                        onInteract = interact)
+                }
+            }
+            // Taller-plate content overlays ABOVE the fixed deck (matte panel),
+            // never shrinking the preview: waveform (ADV), recipe strip, REC.
+            if (!state.clean && (state.showLooks || state.recording ||
+                    (state.plateLabel == "ADV" && state.waveform.isNotEmpty()))) {
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(horizontal = 14.dp).padding(bottom = deckHeight + 8.dp)
+                    .matteDeck().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.recording) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(10.dp).background(Color(0xFFE5482E), CircleShape))
+                            Text("REC " + state.recLabel, color = CamTokens.Ink,
+                                fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(String.format(java.util.Locale.US, "%.0f dB", state.audioDb),
+                                color = CamTokens.Muted, fontSize = 11.sp)
+                            if (state.clipLabel.isNotEmpty())
+                                Text(state.clipLabel, color = CamTokens.Muted, fontSize = 10.sp)
+                        }
+                    }
+                    if (state.plateLabel == "ADV" && state.waveform.isNotEmpty())
+                        WaveformStrip(state.waveform)
+                    if (state.showLooks) FilterStrip(state, actions)
                 }
             }
             // Quick settings popover under the settings circle.
@@ -250,6 +303,27 @@ private fun QuickSettingsPanel(state: CameraUiState, actions: CameraActions, onA
             QuickSwitchRow("Grid", state.gridOn, true) { actions.onGridSwitch(it) }
             QuickSwitchRow("Histogram", state.histOn, true) { if (it != state.histOn) actions.onHist() }
             QuickSwitchRow("Clean view", state.clean, true, last = true) { if (it != state.clean) actions.onClean() }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("PRO", "MIN", "ADV").forEach { label ->
+                    MatteChip(label, { actions.onPlateSelect(label) },
+                        active = state.plateLabel == label, modifier = Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("NT", "NO", "FM", "MO").forEach { code ->
+                    MatteChip(code, { actions.onModeCode(code) },
+                        active = state.modeCode == code, modifier = Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MatteChip(state.customLabel, actions.onCustom, modifier = Modifier.weight(1f),
+                    onLongClick = actions.onCustomLong)
+                MatteChip("CENTRE", actions.onCentre, modifier = Modifier.weight(1f))
+                MatteChip("PROFILE", actions.onProfile, modifier = Modifier.weight(1f))
+            }
             Spacer(Modifier.height(8.dp))
             Text("All settings  ›", color = CamTokens.Ink, fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
@@ -318,15 +392,15 @@ private fun UtilityRow(state: CameraUiState, actions: CameraActions) {
     ) {
         MatteIconButton(
             CamIcons.Centre, "Centre focus", actions.onCentre,
-            width = 48.dp, height = 48.dp
+            width = 48.dp, height = 48.dp, label = "FOCUS"
         )
         MatteChip(
-            state.customLabel, actions.onCustom,
+            state.customLabel, actions.onCustom, icon = CamIcons.Layers,
             active = state.customLabel == "C2", onLongClick = actions.onCustomLong
         )
         MatteIconButton(
             CamIcons.Grid, "Grid", actions.onGrid,
-            width = 48.dp, height = 48.dp, active = state.gridOn
+            width = 48.dp, height = 48.dp, active = state.gridOn, label = "GRID"
         )
         if (state.histOn) {
             MatteSurface(
@@ -351,6 +425,75 @@ private fun UtilityRow(state: CameraUiState, actions: CameraActions) {
             }
         } else {
             MatteChip("HIST", actions.onHist, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** Premium mini icon + name pill (thin icon, Inter semibold label). */
+@Composable
+private fun IconLabelPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String,
+    active: Boolean, orangeActive: Boolean = false, description: String,
+    onClick: () -> Unit
+) {
+    MatteSurface(Modifier.height(36.dp), RoundedCornerShape(CamTokens.PillCorner),
+        selected = active, onClick = onClick, contentDescription = description) {
+        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, null, Modifier.size(14.dp),
+                tint = when {
+                    active && orangeActive -> Color(0xFFF06428)
+                    active -> CamTokens.Ink
+                    else -> CamTokens.Muted
+                })
+            Text(label, color = when {
+                    active && orangeActive -> Color(0xFFF06428)
+                    active -> CamTokens.Ink
+                    else -> CamTokens.Muted
+                }, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp, maxLines = 1)
+        }
+    }
+}
+
+/** NT/NO/FM/MO modes + PRO/MIN/ADV plates: mini icon + name each, orange mode active. */
+@Composable
+private fun ProModeRow(state: CameraUiState, actions: CameraActions) {
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(
+            "NT" to CamIcons.Natural, "NO" to CamIcons.Normal,
+            "FM" to CamIcons.Film, "MO" to CamIcons.Video
+        ).forEach { (code, icon) ->
+            IconLabelPill(icon, code, state.modeCode == code, orangeActive = true,
+                "Mode $code") { actions.onModeCode(code) }
+        }
+        Spacer(Modifier.weight(1f))
+        if (state.profileName.isNotEmpty()) {
+            MatteIconButton(CamIcons.Layers, "Profile ${state.profileName}", actions.onProfile,
+                width = 36.dp, height = 36.dp, active = true)
+        }
+        listOf(
+            "PRO" to CamIcons.Sliders, "MIN" to CamIcons.Minimal, "ADV" to CamIcons.Gauge
+        ).forEach { (label, icon) ->
+            IconLabelPill(icon, label, state.plateLabel == label,
+                description = "Action plate $label") { actions.onPlateSelect(label) }
+        }
+    }
+}
+
+@Composable
+private fun WaveformStrip(wave: List<Float>) {
+    MatteSurface(Modifier.fillMaxWidth().height(44.dp), RoundedCornerShape(CamTokens.Corner),
+        contentDescription = "Waveform monitor") {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 5.dp)) {
+            val step = size.width / wave.size.coerceAtLeast(1)
+            wave.forEachIndexed { i, v ->
+                val x = i * step + step / 2
+                drawLine(Color.White.copy(alpha = 0.75f),
+                    Offset(x, size.height), Offset(x, size.height * (1f - v.coerceIn(0f, 1f))),
+                    strokeWidth = step * 0.55f)
+            }
         }
     }
 }

@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
  * Deep black deck, solid charcoal controls (#141414-#1E1E1E), thin subtle
  * borders, tonal graphite for selected states (white is reserved for the
  * shutter, primary CTAs and small status dots), muted grey for inactive.
- * No colour chrome anywhere in the compose UI: every token is neutral grey.
+ * Colour is restrained to reference accents (orange/red/blue, bronze plate).
  */
 object CamTokens {
     val Bg = Color(0xFF060606)              // deep black
@@ -64,6 +64,10 @@ object CamTokens {
     val Muted = Color(0xFF9A9A9A)           // secondary text / inactive
     val Faint = Color(0xFF6E6E6E)           // tertiary labels, inactive ticks
     val Accent = Color(0xFFFFFFFF)          // active accent is white
+    val Orange = Color(0xFFF06428)          // restrained reference accent: mode/profile/record
+    val Red = Color(0xFFE5482E)
+    val Blue = Color(0xFF4A7DFF)
+    val Bronze = Color(0xFFB98A56)          // Minimal plate central area
     val AccentInk = Color(0xFF111111)       // text on a light selected face
     val Shutter = Color(0xFFF2F2F2)         // matte off-white shutter disc
     val ShutterHi = Color(0xFFFFFFFF)       // shutter radial highlight (upper left)

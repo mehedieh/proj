@@ -106,7 +106,8 @@ class CameraGLView @JvmOverloads constructor(
         /** Also save the camera's untouched JPEG (Pictures/CKMRA/Originals) when the look changes pixels. */
         val keepOriginal: Boolean = true,
         /** Set while a multiple exposure is running: the frame joins it instead of being saved alone. */
-        val multi: MultiExposure? = null
+        val multi: MultiExposure? = null,
+        val format: String = "JPEG"
     )
 
     enum class Flash { OFF, AUTO, ON, TORCH }
@@ -145,6 +146,10 @@ class CameraGLView @JvmOverloads constructor(
     fun forgetLut(source: String) = queueEvent { renderer.forgetLut(source) }
     /** Portrait viewfinder shape: short side x long side (e.g. 3 x 4). */
     fun setAspect(shortSide: Int, longSide: Int) = queueEvent { renderer.setAspect(shortSide, longSide) }
+    /** Fixed preview-frame insets (top bar / fixed-height deck). Plate-independent:
+     *  switching Action Plates never moves or crops the preview. See PreviewFrame. */
+    fun setPreviewInsets(topPx: Int, bottomPx: Int) =
+        queueEvent { renderer.setPreviewInsets(topPx, bottomPx) }
     fun setEvSteps(steps: Int) = queueEvent { renderer.setEv(steps) }
 
     /**
@@ -198,6 +203,12 @@ class CameraGLView @JvmOverloads constructor(
     fun setFlash(mode: Flash) = queueEvent { renderer.setFlash(mode) }
     fun setPeaking(on: Boolean) = queueEvent { renderer.peaking = on }
     fun setZebra(on: Boolean) = queueEvent { renderer.zebra = on }
+    fun setClipping(on: Boolean) = queueEvent { renderer.clipping = on }
+    fun setDesqueeze(f: Float) = queueEvent { renderer.desqueeze = f; renderer.recomputeCropPublic() }
+    fun setVideoSurface(s: android.view.Surface?, fps: Int) = queueEvent { renderer.setVideoSurface(s, fps) }
+    var onMonitors: ((FloatArray, Float, Float) -> Unit)?
+        get() = renderer.onMonitors
+        set(v) { renderer.onMonitors = v }
     fun setDeviceOrientation(deg: Int) = queueEvent { renderer.deviceOrientation = deg }
     /** u, v: tap position normalised to the visible frame (0..1, origin top-left). */
     fun focusAt(u: Float, v: Float, lock: Boolean) = queueEvent { renderer.focusAt(u, v, lock) }
@@ -233,6 +244,16 @@ class CameraGLView @JvmOverloads constructor(
         @Volatile var fx = FxParams()
         @Volatile var peaking = false
         @Volatile var zebra = false
+        @Volatile var clipping = false
+        @Volatile var desqueeze = 1f
+        @Volatile var videoSurface: Surface? = null
+        @Volatile var videoFps = 30
+        var onMonitors: ((FloatArray, Float, Float) -> Unit)? = null
+        fun recomputeCropPublic() = recomputeCrop()
+        fun setVideoSurface(s: Surface?, fps: Int) {
+            videoSurface = s; videoFps = fps
+            if (cameraDevice != null) openLens(lensIndex, keepRes = true)
+        }
         @Volatile var thumbRequested = false
 
         private var program = 0
@@ -246,6 +267,7 @@ class CameraGLView @JvmOverloads constructor(
         private var uLutMix = 0
         private var uPeak = 0
         private var uZebra = 0
+        private var uClip = 0
         private var uTexel = 0
         private var uFx1 = 0
         private var uFx2 = 0
@@ -287,6 +309,8 @@ class CameraGLView @JvmOverloads constructor(
         private var cropY = 0
         private var cropW = 0
         private var cropH = 0
+        private var insetTopPx = 0
+        private var insetBottomPx = 0
         private var scaleX = 1f
         private var scaleY = 1f
 
@@ -403,6 +427,10 @@ class CameraGLView @JvmOverloads constructor(
         // ---------- setters ----------
         fun setAspect(shortSide: Int, longSide: Int) {
             aspectShort = shortSide; aspectLong = longSide; recomputeCrop()
+        }
+        fun setPreviewInsets(topPx: Int, bottomPx: Int) {
+            insetTopPx = topPx.coerceAtLeast(0); insetBottomPx = bottomPx.coerceAtLeast(0)
+            recomputeCrop()
         }
         fun setEv(s: Int) { evSteps = s; resetPriorityLoop(); applyRepeating() }
 
@@ -574,6 +602,7 @@ class CameraGLView @JvmOverloads constructor(
             uLutMix = GLES20.glGetUniformLocation(program, "uLutMix")
             uPeak = GLES20.glGetUniformLocation(program, "uPeak")
             uZebra = GLES20.glGetUniformLocation(program, "uZebra")
+            uClip = GLES20.glGetUniformLocation(program, "uClip")
             uTexel = GLES20.glGetUniformLocation(program, "uTexel")
             uFx1 = GLES20.glGetUniformLocation(program, "uFx1")
             uFx2 = GLES20.glGetUniformLocation(program, "uFx2")
@@ -636,13 +665,18 @@ class CameraGLView @JvmOverloads constructor(
 
         private fun recomputeCrop() {
             if (surfaceW == 0 || surfaceH == 0) return
+            // Frame lives in the fixed region between top bar and fixed-height
+            // deck (PreviewFrame). Plate/mode never change these insets, so
+            // switching plates cannot crop, resize or shift the preview.
+            val regionH = (surfaceH - insetTopPx - insetBottomPx).coerceAtLeast(1)
             val ra = aspectShort.toFloat() / aspectLong.toFloat() // portrait width / height
             var w = surfaceW
             var h = (w / ra).toInt()
-            if (h > surfaceH) { h = surfaceH; w = (h * ra).toInt() }
+            if (h > regionH) { h = regionH; w = (h * ra).toInt() }
             cropW = w; cropH = h
             cropX = (surfaceW - w) / 2
-            cropY = (surfaceH - h) / 2
+            // glViewport origin is bottom-left: offset by the deck inset.
+            cropY = insetBottomPx + (regionH - h) / 2
             recomputeCover()
         }
 
@@ -652,7 +686,7 @@ class CameraGLView @JvmOverloads constructor(
         private fun recomputeCover() {
             val landscape = previewSize.width.toFloat() / previewSize.height.toFloat()
             val contentAspect = if (portraitContent()) 1f / landscape else landscape
-            val regionAspect = if (cropH != 0) cropW.toFloat() / cropH.toFloat() else 1f
+            val regionAspect = (if (cropH != 0) cropW.toFloat() / cropH.toFloat() else 1f) / desqueeze.coerceAtLeast(0.5f)
             val ratio = contentAspect / regionAspect
             if (ratio > 1f) { scaleX = 1f / ratio; scaleY = 1f } else { scaleX = 1f; scaleY = ratio }
         }
@@ -713,6 +747,7 @@ class CameraGLView @JvmOverloads constructor(
             GLES20.glUniform1f(uLutMix, mix.coerceIn(0f, 1f))
             GLES20.glUniform1f(uPeak, if (effects && peaking) 1f else 0f)
             GLES20.glUniform1f(uZebra, if (effects && zebra) 1f else 0f)
+            GLES20.glUniform1f(uClip, if (effects && clipping) 1f else 0f)
             GLES20.glUniform2f(uTexel, 1.5f / previewSize.width, 1.5f / previewSize.height)
             val f = fx
             if (effects) {
@@ -916,6 +951,7 @@ class CameraGLView @JvmOverloads constructor(
             GLES20.glReadPixels(0, 0, n, n, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, meterBuf)
             meterBuf.rewind()
             java.util.Arrays.fill(hist, 0)
+            val wave = FloatArray(32); var clipHi = 0; var clipLo = 0
             var sumLin = 0.0
             val count = n * n
             for (i in 0 until count) {
@@ -925,6 +961,9 @@ class CameraGLView @JvmOverloads constructor(
                 meterBuf.get()
                 val y = (r * 77 + g * 150 + b * 29) shr 8
                 hist[y shr 2]++
+                val col = (i % n) * 32 / n
+                if (y / 255f > wave[col]) wave[col] = y / 255f
+                if (y >= 250) clipHi++; if (y <= 5) clipLo++
                 sumLin += LIN[y]
             }
             // average in linear light, back to display gamma
@@ -933,7 +972,10 @@ class CameraGLView @JvmOverloads constructor(
             val offsetEv = (ln(meanLin / targetLin) / ln(2.0)).toFloat()
 
             if (manualActive() && (isoManual == null) != (shutterManual == null)) priorityStep(meanLin, targetLin)
-            if (frameNo % 8L == 0L) onHistogram?.invoke(hist.copyOf(), offsetEv)
+            if (frameNo % 8L == 0L) {
+                onHistogram?.invoke(hist.copyOf(), offsetEv)
+                onMonitors?.invoke(wave, clipHi * 100f / count, clipLo * 100f / count)
+            }
         }
 
         /**
@@ -1399,6 +1441,7 @@ class CameraGLView @JvmOverloads constructor(
                     outs.add(oc)
                 }
                 rawReader?.let { outs.add(cfgOf(it.surface)) }
+            videoSurface?.let { outs.add(cfgOf(it)) }
 
                 val exec = Executor { r -> bgHandler?.post(r) }
                 val cfg = SessionConfiguration(
@@ -1651,8 +1694,15 @@ class CameraGLView @JvmOverloads constructor(
             val s = session ?: return
             val surface = previewSurface ?: return
             try {
-                val b = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                val vs = videoSurface
+                val b = device.createCaptureRequest(
+                    if (vs != null) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW)
                 b.addTarget(surface)
+                if (vs != null) {
+                    b.addTarget(vs)
+                    b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                        android.util.Range(videoFps, videoFps))
+                }
                 applyCommon(b, still = false)
                 s.setRepeatingRequest(b.build(), repeatCb, bgHandler)
             } catch (e: Exception) {
@@ -1803,7 +1853,7 @@ class CameraGLView @JvmOverloads constructor(
                         onSaved(res.uri, res.error)
                         return
                     }
-                    if (PhotoProcessor.canPassThrough(spec.lutSource, spec.fx, dims[0], dims[1], spec.aspectLong, spec.aspectShort)) {
+                    if (spec.format == "JPEG" && PhotoProcessor.canPassThrough(spec.lutSource, spec.fx, dims[0], dims[1], spec.aspectLong, spec.aspectShort)) {
                         // nothing to change: keep the camera's file bit-for-bit (incl. an Ultra HDR gain map)
                         uri = PhotoProcessor.saveCameraJpeg(context, bytes, meta, name)
                     } else {
@@ -1815,7 +1865,7 @@ class CameraGLView @JvmOverloads constructor(
                         val rot = PhotoProcessor.exifRotation(bytes)
                         val bmp = PhotoProcessor.render(bytes, rot, spec.aspectLong, spec.aspectShort, lut, spec.fx)
                         UltraHdr.carryGainmap(bytes, bmp, rot, spec.aspectLong, spec.aspectShort)
-                        uri = PhotoProcessor.saveJpeg(context, bmp, meta, name, cameraJpeg = bytes)
+                        uri = PhotoProcessor.saveFormatted(context, bmp, meta, name, spec.format, cameraJpeg = bytes)
                         bmp.recycle()
                     }
                     if (uri == null) err = "Could not save the photo"
@@ -2077,6 +2127,7 @@ class CameraGLView @JvmOverloads constructor(
                 uniform float uLutMix;
                 uniform float uPeak;
                 uniform float uZebra;
+                uniform float uClip;
                 uniform vec2 uTexel;
                 uniform vec4 uFx1;   // blur, bloom, halation, vignette
                 uniform vec4 uFx2;   // grain, grain cell (px), grain blur, has blur texture
@@ -2156,6 +2207,11 @@ class CameraGLView @JvmOverloads constructor(
                     if (uZebra > 0.5 && luma(col) > 0.96) {
                         float s = mod(floor((gl_FragCoord.x + gl_FragCoord.y) / 7.0), 2.0);
                         col = mix(col, vec3(0.0), s * 0.8);
+                    }
+                    if (uClip > 0.5) {
+                        float lc = luma(col);
+                        if (lc > 0.98) col = vec3(0.9, 0.15, 0.1);
+                        else if (lc < 0.02) col = vec3(0.1, 0.3, 0.9);
                     }
                     if (uPeak > 0.5) {
                         float l = luma(texture2D(uCameraTex, vTexCoord + vec2(uTexel.x, 0.0)).rgb);

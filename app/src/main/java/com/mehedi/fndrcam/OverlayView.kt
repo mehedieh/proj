@@ -31,6 +31,8 @@ class OverlayView @JvmOverloads constructor(
 
     private var aspectShort = 3
     private var aspectLong = 4
+    private var insetTopPx = 0
+    private var insetBottomPx = 0
     private val frame = RectF()
     private val corners = Path()
 
@@ -73,6 +75,12 @@ class OverlayView @JvmOverloads constructor(
         aspectShort = shortSide; aspectLong = longSide; invalidate()
     }
 
+    /** Fixed preview-frame insets; identical maths to CameraGLView (PreviewFrame). */
+    fun setPreviewInsets(topPx: Int, bottomPx: Int) {
+        insetTopPx = topPx.coerceAtLeast(0); insetBottomPx = bottomPx.coerceAtLeast(0)
+        invalidate()
+    }
+
     /** The visible camera frame in this view's coordinates. */
     fun frameRect(): RectF { computeFrame(); return RectF(frame) }
 
@@ -111,12 +119,14 @@ class OverlayView @JvmOverloads constructor(
 
     private fun computeFrame() {
         if (width == 0 || height == 0) return
+        // Same fixed region as the GL crop: between top bar and fixed deck.
+        val regionH = (height - insetTopPx - insetBottomPx).coerceAtLeast(1).toFloat()
         val ra = aspectShort.toFloat() / aspectLong.toFloat()
         var w = width.toFloat()
         var h = w / ra
-        if (h > height) { h = height.toFloat(); w = h * ra }
+        if (h > regionH) { h = regionH; w = h * ra }
         val l = (width - w) / 2f
-        val t = (height - h) / 2f
+        val t = insetTopPx + (regionH - h) / 2f
         frame.set(l, t, l + w, t + h)
     }
 

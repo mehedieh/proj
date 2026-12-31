@@ -61,6 +61,18 @@ class ViewerActivity : AppCompatActivity() {
         b.editButton.setOnClickListener { uri?.let { startActivity(Intent(this, com.mehedi.fndrcam.editor.EditorActivity::class.java).putExtra("uri", it.toString())) } }
         b.cropButton.setOnClickListener { uri?.let { startActivity(Intent(this, CropActivity::class.java).putExtra("uri", it.toString())) } }
         b.shareButton.setOnClickListener { uri?.let { share(it) } }
+        b.shareButton.setOnLongClickListener {
+            uri?.let { u ->
+                val meta = com.mehedi.fndrcam.pro.GalleryMetaReader.read(this, u)
+                val req = com.mehedi.fndrcam.pro.GalleryMetaReader.favouriteRequest(
+                    this, listOf(u), meta.isFavourite != true)
+                if (req != null) {
+                    try { startIntentSender(req.intentSender, null, 0, 0, 0) }
+                    catch (e: Exception) { Toast.makeText(this, "Favourite failed", Toast.LENGTH_SHORT).show() }
+                } else Toast.makeText(this, "Favourites need Android 11+", Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
         b.deleteButton.setOnClickListener { uri?.let { confirmDelete(it) } }
 
         // swipe left / right through the roll

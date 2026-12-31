@@ -375,7 +375,7 @@ fun WbPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(CamIcons.Bulb, null, Modifier.size(15.dp), tint = CamTokens.Icon)
+            Icon(CamIcons.Wb, null, Modifier.size(16.dp), tint = CamTokens.Icon)
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("WB", color = CamTokens.Muted, fontSize = 8.5.sp,

@@ -111,7 +111,7 @@ fun MatteIconButton(
     icon: ImageVector, contentDescription: String, onClick: () -> Unit,
     modifier: Modifier = Modifier, width: Dp = 52.dp, height: Dp = 52.dp,
     active: Boolean = false, enabled: Boolean = true, circle: Boolean = true,
-    primary: Boolean = false,
+    primary: Boolean = false, label: String? = null,
     onLongClick: (() -> Unit)? = null
 ) {
     MatteSurface(
@@ -121,15 +121,21 @@ fun MatteIconButton(
         onClick = onClick, onLongClick = onLongClick,
         contentDescription = contentDescription
     ) {
-        Icon(
-            icon, null, Modifier.size(19.dp),
-            tint = when {
-                primary -> CamTokens.AccentInk
-                active -> CamTokens.Ink
-                else -> CamTokens.Icon
-            }
-        )
-        if (active && !primary) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Icon(
+                icon, null, Modifier.size(if (label == null) 19.dp else 16.dp),
+                tint = when {
+                    primary -> CamTokens.AccentInk
+                    active -> CamTokens.Ink
+                    else -> CamTokens.Icon
+                }
+            )
+            if (label != null) Text(label, color = if (active) CamTokens.Ink else CamTokens.Muted,
+                fontSize = 6.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
+                maxLines = 1)
+        }
+        if (active && !primary && label == null) {
             Box(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
                     .size(3.5.dp).clip(CircleShape).background(CamTokens.Ink)
@@ -143,7 +149,7 @@ fun MatteIconButton(
 fun MatteChip(
     text: String, onClick: () -> Unit,
     modifier: Modifier = Modifier, active: Boolean = false, enabled: Boolean = true,
-    primary: Boolean = false,
+    primary: Boolean = false, icon: ImageVector? = null,
     onLongClick: (() -> Unit)? = null
 ) {
     MatteSurface(
@@ -157,7 +163,9 @@ fun MatteChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (active && !primary) {
+            if (icon != null) Icon(icon, null, Modifier.size(14.dp),
+                tint = if (active || primary) CamTokens.Ink else CamTokens.Muted)
+            else if (active && !primary) {
                 Box(Modifier.size(4.dp).clip(CircleShape).background(CamTokens.Ink))
             }
             Text(

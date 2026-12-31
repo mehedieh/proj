@@ -64,8 +64,12 @@ fun BottomRow(
                         Text("—", color = CamTokens.Faint, fontSize = 12.sp)
                     }
                 }
-                Text(shotCount.toString(), color = CamTokens.Ink, fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(shotCount.toString(), color = CamTokens.Ink, fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text("GAL", color = CamTokens.Muted, fontSize = 6.5.sp,
+                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, maxLines = 1)
+                }
             }
         }
         // White shutter, dark ring, charcoal outer ring
@@ -102,9 +106,9 @@ fun BottomRow(
         ) {
             MatteIconButton(
                 CamIcons.Flip, "Switch camera", onFlip,
-                width = 52.dp, height = 52.dp, enabled = flipEnabled
+                width = 52.dp, height = 52.dp, enabled = flipEnabled, label = "FLIP"
             )
-            MatteChip(mode, onMode, active = !mode.equals("AUTO", ignoreCase = true))
+            MatteChip(mode, onMode, active = !mode.equals("AUTO", ignoreCase = true), icon = CamIcons.Aperture)
         }
     }
 }
