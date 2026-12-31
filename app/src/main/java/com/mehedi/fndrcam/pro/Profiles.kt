@@ -193,8 +193,8 @@ object ProfilePresets {
         CameraProfile(
             id = "preset_cinematic", name = "Cinematic", mode = CameraMode.MO,
             lensLabel = "Main", focalMm = 24f, format = CaptureFormat.JPEG,
-            aspect = "16:9", lookId = "fuji_eterna", lookIntensity = 0.9f,
-            wbMode = WbMode.KELVIN, kelvin = 5600, shutterNs = 20_000_000L, // 1/50
+            aspect = "16:9", lookId = "natural", lookIntensity = 1f,
+            wbMode = WbMode.AUTO, kelvin = null, shutterNs = 20_000_000L, // 1/50
             videoFps = 24, videoResolutionLabel = "4K", videoCodec = VideoCodec.HEVC,
             videoBitrateBps = 60_000_000L, videoProfile = "Log",
             plateId = PlateId.PROFESSIONAL, isPreset = true
@@ -388,6 +388,20 @@ class ProfileStore(private val prefs: SharedPreferences) {
     }
 
     fun ensureSeeded() {
+        // v12 bug: seeded Cinematic forced manual 5600K WB, giving a strong
+        // green/teal cast indoors when switching to VIDEO. Migrate stored
+        // copies that still carry that factory value back to AWB + natural.
+        if (!prefs.getBoolean(KEY_CINEMATIC_WB_FIX, false)) {
+            val all = readAll()
+            if (all.isNotEmpty()) {
+                writeAll(all.map { p ->
+                    if (p.id == "preset_cinematic" && p.wbMode == WbMode.KELVIN && p.kelvin == 5600)
+                        p.copy(wbMode = WbMode.AUTO, kelvin = null, lookId = "natural", lookIntensity = 1f)
+                    else p
+                })
+            }
+            prefs.edit().putBoolean(KEY_CINEMATIC_WB_FIX, true).apply()
+        }
         if (prefs.getBoolean(KEY_SEEDED, false)) return
         val existing = readAll()
         val merged = if (existing.isEmpty()) {
@@ -527,6 +541,7 @@ class ProfileStore(private val prefs: SharedPreferences) {
         private const val KEY_PROFILES = "profiles_json"
         private const val KEY_ACTIVE = "active_profile_id"
         private const val KEY_SEEDED = "presets_seeded_v1"
+        private const val KEY_CINEMATIC_WB_FIX = "cinematic_wb_fix_v1"
     }
 }
 
