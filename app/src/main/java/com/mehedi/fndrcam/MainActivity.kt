@@ -39,6 +39,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.R as MaterialR
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.mehedi.fndrcam.databinding.ActivityMainBinding
+import androidx.activity.viewModels
+import com.mehedi.fndrcam.ui.compose.*
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -48,6 +50,9 @@ import kotlin.math.roundToInt
 class MainActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityMainBinding
+    private val composeVm: CameraControlsViewModel by viewModels()
+    private var galleryBitmap: Bitmap? = null
+    private var histogramLevels: List<Float> = emptyList()
     private lateinit var prefs: SharedPreferences
 
     /** What the PRO ruler controls. EV and white balance have their own cards. */
@@ -308,6 +313,8 @@ class MainActivity : AppCompatActivity() {
             tickHaptic(it)
         }
 
+        setupComposeControls()
+
         // ---- viewfinder gestures: tap = focus, long-press = AE/AF lock, pinch = zoom ----
         val tapDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
@@ -392,6 +399,140 @@ class MainActivity : AppCompatActivity() {
             onBackPressedDispatcher.onBackPressed()
             isEnabled = true
         }
+    }
+
+    // ---------- Jetpack Compose controls (hosted over Camera2/GL preview) ----------
+    private var composeReady = false
+    private fun syncComposeLater() { if (composeReady) ui.post { syncCompose() } }
+
+    private fun setupComposeControls() {
+        // XML top bar / deck / zoom row are replaced by Compose; IDs stay for state logic.
+        b.topBar.visibility = View.GONE
+        b.deck.visibility = View.GONE
+        b.zoomRow.visibility = View.GONE
+        b.composeControls.setContent {
+            CameraControls(composeVm.state, CameraActions(
+                onFlash = { cycleFlash() },
+                onFlip = { flipCamera() },
+                onFormat = { cycleResolution() },
+                onRaw = { toggleRaw() },
+                onAspect = { aspectIdx = (aspectIdx + 1) % aspects.size; applyAspect(); savePrefs() },
+                onGrid = { b.gridBtn.performClick() },
+                onFilterLibrary = { showSlot(if (slot == Slot.LOOKS) Slot.EXPOSURE else Slot.LOOKS) },
+                onZoomStop = { animateZoomTo(it) },
+                onZoomSwipe = { requestZoom(zoomCur * it, settle = false) },
+                onParam = { param ->
+                    openDial(when (param) {
+                        ReadoutParam.EV -> Dial.EV; ReadoutParam.SHUTTER -> Dial.SS
+                        ReadoutParam.KELVIN, ReadoutParam.TINT -> Dial.WB
+                        ReadoutParam.ISO -> Dial.ISO; ReadoutParam.FOCUS -> Dial.FOCUS
+                    })
+                },
+                onModeChip = { onAeKey() },
+                onSliderFraction = { onComposeSlider(it) },
+                onSliderReset = { resetDial() },
+                onSliderDone = { showSlot(Slot.EXPOSURE) },
+                onTimer = { timerIdx = (timerIdx + 1) % timers.size; savePrefs(); updateChips() },
+                onDial = { mode ->
+                    when (mode) {
+                        DialMode.AUTO -> { onAeKey(); showSlot(Slot.EXPOSURE) }
+                        DialMode.M -> openDial(Dial.SS)
+                        DialMode.WB -> openDial(Dial.WB)
+                        DialMode.EV -> openDial(Dial.EV)
+                    }
+                },
+                onWheelStep = { onComposeWheel(it) },
+                onGallery = { startActivity(Intent(this, GalleryActivity::class.java)) },
+                onShutter = { onShutter() },
+                onLook = { showSlot(if (slot == Slot.LOOKS) Slot.EXPOSURE else Slot.LOOKS) },
+                onLookLong = { openEditor() },
+                onPickLook = { id -> looks.firstOrNull { it.id == id }?.let { applyLook(it, fromUser = true); syncCompose() } },
+                onEditLook = { openEditor() },
+                onSettings = { showSettings() },
+                onCentre = { releaseFocus(); toast("Focus and metering: centre") },
+                onCustom = { switchCustom() },
+                onCustomLong = { saveCustom() },
+                onClean = { setCleanUi(!cleanUi) }
+            ))
+        }
+        composeReady = true
+        syncCompose()
+    }
+
+    private fun onComposeSlider(fraction: Float) {
+        val f = fraction.coerceIn(0f, 1f)
+        when (dialKind) {
+            Dial.EV -> { val lo = caps?.evMin ?: 0; val hi = caps?.evMax ?: 0
+                evSteps = lo + (f * (hi - lo)).roundToInt(); b.cameraView.setEvSteps(evSteps); configureEvDial() }
+            Dial.SS -> if (ssList.isNotEmpty()) { pro = Pro.SS; onProDial((f * (ssList.size - 1)).roundToInt()) }
+            Dial.ISO -> if (isoList.isNotEmpty()) { pro = Pro.ISO; onProDial((f * (isoList.size - 1)).roundToInt()) }
+            Dial.FOCUS -> { pro = Pro.FOCUS; onProDial((f * 100).roundToInt()) }
+            Dial.WB -> onWbPad((2300 + f * 6700).roundToInt() / 100 * 100, wbTint, false)
+        }
+        syncCompose()
+    }
+
+    private fun onComposeWheel(dir: Int) {
+        if (slot != Slot.DIAL) { stepZoomStop(dir); return }
+        when (dialKind) {
+            Dial.WB -> onWbPad(wbKelvin ?: 5600, (wbTint + dir * 5).coerceIn(-100, 100), false)
+            Dial.EV -> { val lo = caps?.evMin ?: 0; val hi = caps?.evMax ?: 0
+                evSteps = (evSteps + dir).coerceIn(lo, hi); b.cameraView.setEvSteps(evSteps); configureEvDial() }
+            Dial.SS -> { pro = Pro.SS; onProDial((ssIdx + dir).coerceIn(0, maxOf(0, ssList.size - 1))) }
+            Dial.ISO -> { pro = Pro.ISO; onProDial((isoIdx + dir).coerceIn(0, maxOf(0, isoList.size - 1))) }
+            Dial.FOCUS -> { pro = Pro.FOCUS; onProDial((focusIdx + dir).coerceIn(0, 100)) }
+        }
+        syncCompose()
+    }
+
+    private fun composeSliderState(): SliderUiState? {
+        if (slot != Slot.DIAL) return null
+        return when (dialKind) {
+            Dial.EV -> { val lo = caps?.evMin ?: 0; val hi = caps?.evMax ?: 0; val step = caps?.evStep ?: 0.5
+                SliderUiState("Exposure", evLabel(evSteps * step).removePrefix("EV "),
+                    if (hi > lo) (evSteps - lo).toFloat() / (hi - lo) else 0f,
+                    evLabel(lo * step), evLabel(hi * step), enabled = hi > lo && !fullManual()) }
+            Dial.SS -> SliderUiState("Shutter", if (ssAuto) "AUTO" else speedLabel(ssList.getOrElse(ssIdx) { 0.0 }),
+                if (ssList.size > 1) ssIdx.toFloat() / (ssList.size - 1) else 0f,
+                ssList.firstOrNull()?.let { speedLabel(it) } ?: "", ssList.lastOrNull()?.let { speedLabel(it) } ?: "",
+                enabled = caps?.manualSupported == true && ssList.isNotEmpty())
+            Dial.ISO -> SliderUiState("ISO", if (isoAuto) "AUTO" else isoList.getOrElse(isoIdx) { 0 }.toString(),
+                if (isoList.size > 1) isoIdx.toFloat() / (isoList.size - 1) else 0f,
+                isoList.firstOrNull()?.toString() ?: "", isoList.lastOrNull()?.toString() ?: "",
+                enabled = caps?.manualSupported == true && isoList.isNotEmpty())
+            Dial.FOCUS -> SliderUiState("Focus", if (focusAuto) "AF" else focusLabel(focusIdx),
+                focusIdx / 100f, focusLabel(0), focusLabel(100), enabled = caps?.focusManual == true)
+            Dial.WB -> SliderUiState("Temperature", wbKelvin?.let { "${it}k" } ?: "AUTO",
+                ((wbKelvin ?: 5600) - 2300) / 6700f, "2300k", "9000k",
+                enabled = caps?.wbManual != false, olive = true)
+        }
+    }
+
+    private fun syncCompose() {
+        if (!composeReady) return
+        composeVm.update(CameraUiState(
+            flashMode = flash.ordinal, flashEnabled = caps?.flashAvailable != false,
+            flipEnabled = caps?.hasFront != false,
+            formatLabel = (if (rawOn) "RAW" else "JPG") + " · " + (resList.getOrNull(resIdx)?.label ?: "—").uppercase(Locale.US),
+            rawOn = rawOn, rawEnabled = caps?.rawAvailable != false,
+            gridOn = gridMode != OverlayView.GRID_OFF,
+            zoomStops = zoomStops, zoomCur = zoomCur,
+            ev = b.evValue.text.toString() + " EV", shutter = b.ssValue.text.toString(),
+            aperture = b.fValue.text.toString(), kelvin = b.wbValue.text.toString(),
+            tint = b.tintValue.text.toString(), iso = b.isoValue.text.toString(),
+            mode = b.modeValue.text.toString(),
+            manualSupported = caps?.manualSupported == true, wbSupported = caps?.wbManual != false,
+            slider = composeSliderState(), timerSec = timers[timerIdx],
+            dialMode = when { slot == Slot.DIAL && dialKind == Dial.WB -> DialMode.WB
+                slot == Slot.DIAL && dialKind == Dial.EV -> DialMode.EV
+                fullManual() -> DialMode.M else -> DialMode.AUTO },
+            lookName = b.lookTitle.text.toString(),
+            looks = looks.map { it.id to it.name }, lookId = lookId,
+            showLooks = slot == Slot.LOOKS, customLabel = "C${customSlot + 1}",
+            aspectLabel = aspects[aspectIdx].first, clean = cleanUi,
+            histogram = histogramLevels, histOn = histOn,
+            galleryBitmap = galleryBitmap, shotCount = sessionShots, capturing = capturingNow
+        ))
     }
 
     // ---------- hardware keys ----------
@@ -480,7 +621,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onHistogram(bins: IntArray, offsetEv: Float) {
-        if (histOn) b.histogram.setData(bins)
+        if (histOn) {
+            b.histogram.setData(bins)
+            val peak = (bins.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
+            histogramLevels = (0 until 32).map { i ->
+                val from = i * bins.size / 32; val to = maxOf(from + 1, (i + 1) * bins.size / 32)
+                kotlin.math.sqrt(bins.slice(from until minOf(to, bins.size)).max().toFloat() / peak)
+            }
+            syncCompose()
+        }
         b.statusDot.alpha = 1f
         meterOffset = offsetEv
         if (fullManual()) updateEvCard()
@@ -505,6 +654,7 @@ class MainActivity : AppCompatActivity() {
             b.lookStrip.scrollToPosition(lookAdapter.positionOf(lookId).coerceAtLeast(0))
         }
         if (next == Slot.EXPOSURE) updateExposureKeys()
+        syncCompose()
     }
 
     /** Opens the ruler for one setting in place of the exposure keys. */
@@ -560,6 +710,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Values on the exposure keys: manual values in lime, live auto values in grey. */
     private fun updateExposureKeys() {
+        syncComposeLater()
         val grey = Color.parseColor("#B8B3AA")
         if (fullManual()) {
             b.evLabel.text = "METER"
@@ -576,9 +727,9 @@ class MainActivity : AppCompatActivity() {
         b.ssValue.setTextColor(if (!ssAuto) yellow else grey)
         b.isoValue.text = if (!isoAuto && isoList.isNotEmpty()) isoList[isoIdx].toString() else liveIso?.toString() ?: "AUTO"
         b.isoValue.setTextColor(if (!isoAuto) yellow else grey)
-        b.aeText.text = when { fullManual() -> "M"; !ssAuto -> "S"; !isoAuto -> "ISO"; aeAfLocked -> "AE-L"; else -> "AE" }
+        b.aeText.text = when { fullManual() -> "M"; !ssAuto -> "S"; !isoAuto -> "ISO"; aeAfLocked -> "AE-L"; else -> "AUTO" }
         b.aeText.setTextColor(if (aeAfLocked || !ssAuto || !isoAuto) yellow else ink)
-        b.aeText.textSize = if (b.aeText.text.length > 2) 11f else 13f
+        b.aeText.textSize = if (b.aeText.text.length > 2) 10f else 11f
         b.modeValue.text = when { fullManual() -> "M"; !ssAuto -> "S"; !isoAuto -> "ISO"; aeAfLocked -> "AE-L"; else -> "AUTO" }
         b.modeValue.setTextColor(if (b.modeValue.text == "AUTO") warmGrey else yellow)
         b.afText.text = if (focusAuto) "AF" else "MF"
@@ -587,7 +738,7 @@ class MainActivity : AppCompatActivity() {
         b.awbText.text = if (k == null) "AWB" else "WB"
         b.awbText.setTextColor(if (k == null) warmGrey else yellow)
         b.wbValue.text = if (k == null) "AUTO" else "${k}K"
-        b.wbValue.setTextColor(if (k == null) grey else yellow)
+        b.wbValue.setTextColor(ink)
         b.tintValue.text = String.format(Locale.US, "%+.1f Tint", wbTint / 100f)
         b.tintValue.setTextColor(if (wbTint != 0) yellow else grey)
         b.fValue.text = liveFNumber?.let { "f/" + String.format(Locale.US, "%.1f", it) } ?: ""
@@ -605,12 +756,14 @@ class MainActivity : AppCompatActivity() {
         b.overlay.levelOn = !on && levelOn
         b.hideBtn.setImageResource(if (on) R.drawable.ic_eye else R.drawable.ic_eye_off)
         b.hideBtn.contentDescription = if (on) "Show viewfinder overlays" else "Hide viewfinder overlays"
+        syncCompose()
     }
 
     // ---------- custom settings C1 / C2 ----------
     private fun customKeyName(i: Int) = "custom$i"
 
     private fun updateCustomKey() {
+        syncComposeLater()
         b.customMain.text = "C${customSlot + 1}"
         b.customAlt.text = "C${2 - customSlot}"
         val saved = prefs.getString(customKeyName(customSlot), null) != null
@@ -909,12 +1062,12 @@ class MainActivity : AppCompatActivity() {
             val tv = TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams((48 * d).toInt(), (48 * d).toInt())
                 gravity = Gravity.CENTER
-                textSize = 13f
-                setLineSpacing(0f, 0.95f)
+                textSize = 12.5f
+                setLineSpacing(0f, 0.9f)
                 typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 setTextColor(ink)
                 setShadowLayer(4f * d, 0f, 0f, Color.argb(140, 0, 0, 0))
-                text = plainStop(s) + "\n×"
+                text = zoomLabel("", plainStop(s))
                 contentDescription = "Zoom ${stopLabel(s)}"
                 setOnClickListener { v -> tickHaptic(v); animateZoomTo(s) }
             }
@@ -934,18 +1087,27 @@ class MainActivity : AppCompatActivity() {
             val tv = zoomStopViews[i]
             if (i == active) {
                 tv.background = null
-                tv.text = "–\n" + plainStop(zoomCur) + "\n×"
-                tv.textSize = 14.5f
+                tv.text = zoomLabel("–\n", plainStop(zoomCur))
+                tv.textSize = 14f
                 tv.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 tv.setTextColor(if (abs(zoomCur - zoomStops[i]) > 0.05f) yellow else ink)
             } else {
                 tv.background = null
-                tv.textSize = 13f
+                tv.textSize = 12.5f
                 tv.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                tv.setTextColor(Color.argb(190, 237, 234, 228))
-                tv.text = "\n" + plainStop(zoomStops[i]) + "\n×"
+                tv.setTextColor(Color.argb(175, 237, 234, 228))
+                tv.text = zoomLabel("\n", plainStop(zoomStops[i]))
             }
         }
+    }
+
+    /** Focal stop like the reference: tick, number, tiny × sub-label. */
+    private fun zoomLabel(prefix: String, value: String): CharSequence {
+        val full = prefix + value + "\n×"
+        val span = android.text.SpannableString(full)
+        span.setSpan(android.text.style.RelativeSizeSpan(0.62f), full.length - 1, full.length, 0)
+        if (prefix.isNotEmpty()) span.setSpan(android.text.style.RelativeSizeSpan(0.7f), 0, prefix.length, 0)
+        return span
     }
 
     /** "0.5", "1", "2", "2.7": no × sign, like the reference design. */
@@ -1346,6 +1508,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateChips() {
+        syncComposeLater()
         val flashOk = caps?.flashAvailable != false
         b.flashBtn.setImageResource(when (flash) {
             CameraGLView.Flash.OFF -> R.drawable.ic_flash_off
@@ -1622,7 +1785,9 @@ class MainActivity : AppCompatActivity() {
         io.execute {
             val bmp = try { contentResolver.loadThumbnail(uri, Size(240, 240), null) } catch (e: Exception) { null }
             if (bmp != null) runOnUiThread {
+                galleryBitmap = bmp
                 b.galleryThumb.setImageBitmap(bmp)
+                syncCompose()
                 b.galleryThumb.clipToOutline = true
                 b.galleryThumb.scaleX = 0.8f; b.galleryThumb.scaleY = 0.8f
                 b.galleryThumb.animate().scaleX(1f).scaleY(1f).setDuration(220).start()
@@ -1634,9 +1799,9 @@ class MainActivity : AppCompatActivity() {
 
     /** Top-bar LED matrix: pale yellow ready, brighter while developing, muted red when storage is nearly full. */
     private fun updateStatusDot(busy: Boolean) {
-        val c = when { lowStorage -> needleRed; busy -> Color.parseColor("#F0D79A"); else -> yellow }
+        val c = when { lowStorage -> needleRed; busy -> Color.parseColor("#FFF6DE"); else -> Color.parseColor("#FFF3D6") }
         b.statusDot.imageTintList = ColorStateList.valueOf(c)
-        b.statusDot.alpha = if (busy || lowStorage) 1f else 0.75f
+        b.statusDot.alpha = 1f
         b.statusDot.contentDescription = when { lowStorage -> "Storage almost full"; busy -> "Saving"; else -> "Camera ready" }
     }
 

@@ -70,7 +70,7 @@
     </style>
     <!-- matte camera controls -->
     <style name="RoundBtn">
-        <item name="android:elevation">4dp</item>
+        <item name="android:elevation">2dp</item>
         <item name="android:layout_width">44dp</item>
         <item name="android:layout_height">44dp</item>
         <item name="android:background">@drawable/circle_btn</item>
@@ -145,7 +145,7 @@
         <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
     </style>
     <style name="DeckKey">
-        <item name="android:elevation">4dp</item>
+        <item name="android:elevation">2dp</item>
         <item name="android:layout_height">match_parent</item>
         <item name="android:orientation">vertical</item>
         <item name="android:gravity">center</item>
@@ -160,11 +160,11 @@
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
         <item name="android:background">@drawable/key_bg</item>
-        <item name="android:elevation">4dp</item>
+        <item name="android:elevation">2dp</item>
     </style>
     <!-- pill action button (viewer, bin) -->
     <style name="PillAction">
-        <item name="android:elevation">4dp</item>
+        <item name="android:elevation">2dp</item>
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">46dp</item>
         <item name="android:layout_weight">1</item>
@@ -191,15 +191,15 @@
     <style name="ExpLine">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:textColor">#FFEDEAE4</item>
-        <item name="android:textSize">12.5sp</item>
+        <item name="android:textSize">11.5sp</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
     </style>
     <style name="ExpLineDim" parent="ExpLine">
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:textColor">#FFB8B3AA</item>
-        <item name="android:textSize">11.5sp</item>
+        <item name="android:textColor">#FF9A968E</item>
+        <item name="android:textSize">10.5sp</item>
     </style>
 </resources>
