@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Camera: black top bar · full-bleed viewfinder · matte control deck (exposure keys, shutter well, bottom row) -->
+<!-- Camera (v7 redesign): matte black deck, inset rounded viewfinder, focal strip inside the
+     frame, exposure summary card, timer + AE/AF mode keys, gallery / shutter / film card.
+     Every view ID from the previous layout is preserved; only geometry and styling changed. -->
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -7,45 +9,95 @@
     android:layout_height="match_parent"
     android:background="@color/deck">
 
-    <!-- ================= top bar: settings · status dot · frame guides ================= -->
+    <!-- ================= top bar: flash · flip · status · format pill · guides ================= -->
     <FrameLayout
         android:id="@+id/topBar"
         android:layout_width="0dp"
         android:layout_height="60dp"
-        android:background="#FF000000"
-        android:paddingHorizontal="22dp"
+        android:background="@color/deck"
+        android:paddingHorizontal="10dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <ImageView
-            android:id="@+id/settingsBtn"
-            style="@style/DeckIcon"
-            android:layout_gravity="start|center_vertical"
-            android:src="@drawable/ic_settings"
-            android:contentDescription="Settings" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-        <View
-            android:id="@+id/statusDot"
-            android:layout_width="9dp"
-            android:layout_height="9dp"
-            android:layout_gravity="center"
-            android:background="@drawable/status_dot"
-            android:contentDescription="Camera ready" />
+            <ImageView
+                android:id="@+id/flashBtn"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/key_bg"
+                android:scaleType="center"
+                android:src="@drawable/ic_flash_off"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Flash" />
 
-        <ImageView
-            android:id="@+id/gridBtn"
-            style="@style/DeckIcon"
-            android:layout_gravity="end|center_vertical"
-            android:src="@drawable/ic_frame"
-            android:contentDescription="Frame guides" />
+            <ImageView
+                android:id="@+id/flipBtn"
+                style="@style/DeckIcon"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/key_bg"
+                android:src="@drawable/ic_sync"
+                android:contentDescription="Switch camera" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <View
+                android:id="@+id/statusDot"
+                android:layout_width="9dp"
+                android:layout_height="9dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/status_dot"
+                android:contentDescription="Camera ready" />
+
+            <!-- format pill: JPG/RAW · MP · aspect (each part is tappable) -->
+            <LinearLayout
+                android:id="@+id/formatPill"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="8dp"
+                android:background="@drawable/pill_glass">
+
+                <TextView android:id="@+id/rawChip" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
+                    android:paddingHorizontal="5dp" android:textSize="12.5sp" android:letterSpacing="0.06" android:text="JPG"
+                    android:clickable="true" android:focusable="true" android:contentDescription="RAW on or off" />
+                <TextView style="@style/Mono" android:textSize="12.5sp" android:textColor="#80FFFFFF" android:text="·" />
+                <TextView android:id="@+id/resChip" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
+                    android:paddingHorizontal="5dp" android:textSize="12.5sp" android:letterSpacing="0.06" android:text="12MP"
+                    android:clickable="true" android:focusable="true" android:contentDescription="Resolution" />
+                <TextView style="@style/Mono" android:textSize="12.5sp" android:textColor="#80FFFFFF" android:text="·" />
+                <TextView android:id="@+id/aspectBtn" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
+                    android:paddingHorizontal="5dp" android:textSize="12.5sp" android:letterSpacing="0.06" android:text="4:3"
+                    android:clickable="true" android:focusable="true" android:contentDescription="Aspect ratio" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/gridBtn"
+                style="@style/DeckIcon"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/key_bg"
+                android:src="@drawable/ic_frame"
+                android:contentDescription="Frame guides" />
+        </LinearLayout>
     </FrameLayout>
 
-    <!-- ================= viewfinder ================= -->
+    <!-- ================= viewfinder (inset, rounded corners via OverlayView mask) ================= -->
     <com.mehedi.fndrcam.CameraGLView
         android:id="@+id/cameraView"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="2dp"
         app:layout_constraintTop_toBottomOf="@id/topBar"
         app:layout_constraintBottom_toTopOf="@id/deck"
         app:layout_constraintStart_toStartOf="parent"
@@ -56,48 +108,25 @@
         android:id="@+id/overlay"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        app:layout_constraintTop_toTopOf="@id/cameraView"
-        app:layout_constraintBottom_toBottomOf="@id/cameraView"
-        app:layout_constraintStart_toStartOf="@id/cameraView"
-        app:layout_constraintEnd_toEndOf="@id/cameraView" />
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="2dp"
+        app:layout_constraintTop_toBottomOf="@id/topBar"
+        app:layout_constraintBottom_toTopOf="@id/deck"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
 
     <View
         android:id="@+id/shutterBlink"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="2dp"
         android:background="#000000"
         android:alpha="0"
-        app:layout_constraintTop_toTopOf="@id/cameraView"
-        app:layout_constraintBottom_toBottomOf="@id/cameraView"
-        app:layout_constraintStart_toStartOf="@id/cameraView"
-        app:layout_constraintEnd_toEndOf="@id/cameraView" />
-
-    <!-- format pill: RAW · 12MP · 4:3 (each part is tappable). Moved in code into the visible frame. -->
-    <LinearLayout
-        android:id="@+id/formatPill"
-        android:layout_width="wrap_content"
-        android:layout_height="44dp"
-        android:layout_marginTop="18dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="12dp"
-        android:background="@drawable/pill_glass"
-        app:layout_constraintTop_toTopOf="@id/cameraView"
-        app:layout_constraintStart_toStartOf="@id/cameraView"
-        app:layout_constraintEnd_toEndOf="@id/cameraView">
-
-        <TextView android:id="@+id/rawChip" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
-            android:paddingHorizontal="6dp" android:textSize="14sp" android:letterSpacing="0.08" android:text="JPG"
-            android:clickable="true" android:focusable="true" android:contentDescription="RAW on or off" />
-        <TextView style="@style/Mono" android:textSize="14sp" android:textColor="#99FFFFFF" android:text="·" />
-        <TextView android:id="@+id/resChip" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
-            android:paddingHorizontal="6dp" android:textSize="14sp" android:letterSpacing="0.08" android:text="12MP"
-            android:clickable="true" android:focusable="true" android:contentDescription="Resolution" />
-        <TextView style="@style/Mono" android:textSize="14sp" android:textColor="#99FFFFFF" android:text="·" />
-        <TextView android:id="@+id/aspectBtn" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
-            android:paddingHorizontal="6dp" android:textSize="14sp" android:letterSpacing="0.08" android:text="4:3"
-            android:clickable="true" android:focusable="true" android:contentDescription="Aspect ratio" />
-    </LinearLayout>
+        app:layout_constraintTop_toBottomOf="@id/topBar"
+        app:layout_constraintBottom_toTopOf="@id/deck"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
 
     <!-- shots left / developing, top-left of the frame -->
     <LinearLayout
@@ -105,8 +134,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="80dp"
+        android:layout_marginStart="14dp"
+        android:layout_marginTop="14dp"
         app:layout_constraintTop_toTopOf="@id/cameraView"
         app:layout_constraintStart_toStartOf="@id/cameraView">
 
@@ -122,8 +151,8 @@
     <TextView
         android:id="@+id/meBadge"
         style="@style/Mono"
-        android:layout_marginTop="80dp"
-        android:layout_marginEnd="16dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginEnd="14dp"
         android:background="@drawable/pill_glass"
         android:paddingHorizontal="12dp"
         android:paddingVertical="7dp"
@@ -141,7 +170,7 @@
     <TextView
         android:id="@+id/afBadge"
         style="@style/Mono"
-        android:layout_marginTop="72dp"
+        android:layout_marginTop="14dp"
         android:background="@drawable/pill_glass"
         android:paddingHorizontal="12dp"
         android:paddingVertical="7dp"
@@ -170,14 +199,14 @@
         app:layout_constraintStart_toStartOf="@id/cameraView"
         app:layout_constraintEnd_toEndOf="@id/cameraView" />
 
-    <!-- zoom stops, built in code from the phone's lenses -->
+    <!-- focal-length / zoom stops, built in code from the phone's lenses, inside the frame -->
     <LinearLayout
         android:id="@+id/zoomRow"
         android:layout_width="wrap_content"
         android:layout_height="56dp"
         android:orientation="horizontal"
         android:gravity="center"
-        android:layout_marginBottom="10dp"
+        android:layout_marginBottom="8dp"
         app:layout_constraintBottom_toBottomOf="@id/cameraView"
         app:layout_constraintStart_toStartOf="@id/cameraView"
         app:layout_constraintEnd_toEndOf="@id/cameraView" />
@@ -190,13 +219,13 @@
         android:orientation="vertical"
         android:background="@color/deck"
         android:paddingHorizontal="12dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <!-- slot: exposure keys / a ruler for one setting / film recipes -->
+        <!-- slot: exposure summary / a ruler for one setting / film recipes -->
         <FrameLayout
             android:id="@+id/slot"
             android:layout_width="match_parent"
@@ -205,20 +234,15 @@
             <LinearLayout
                 android:id="@+id/expRow"
                 android:layout_width="match_parent"
-                android:layout_height="68dp"
+                android:layout_height="76dp"
                 android:orientation="horizontal">
 
-                <LinearLayout android:id="@+id/aeBtn" style="@style/DeckKey" android:layout_width="58dp"
-                    android:contentDescription="Auto exposure. Tap to lock or return to auto.">
-                    <TextView android:id="@+id/aeText" style="@style/Mono" android:textSize="16sp" android:textStyle="bold" android:text="AE" />
-                </LinearLayout>
-
+                <!-- exposure summary card: EV | shutter | ISO | white balance -->
                 <LinearLayout
                     android:id="@+id/expCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="6dp"
                     android:orientation="horizontal"
                     android:paddingHorizontal="4dp"
                     android:background="@drawable/card_dark">
@@ -227,26 +251,60 @@
                         <TextView android:id="@+id/evLabel" style="@style/MonoLabel" android:text="EV" />
                         <TextView android:id="@+id/evValue" style="@style/MonoValue" android:text="0.0" />
                     </LinearLayout>
-                    <LinearLayout android:id="@+id/ssCell" style="@style/DeckCell" android:layout_weight="1.3" android:contentDescription="Shutter speed">
+                    <View android:layout_width="1dp" android:layout_height="36dp" android:layout_gravity="center_vertical" android:background="#26FFFFFF" />
+                    <LinearLayout android:id="@+id/ssCell" style="@style/DeckCell" android:layout_weight="1.25" android:contentDescription="Shutter speed">
                         <TextView style="@style/MonoLabel" android:text="Shutter" />
                         <TextView android:id="@+id/ssValue" style="@style/MonoValue" android:text="AUTO" />
                     </LinearLayout>
+                    <View android:layout_width="1dp" android:layout_height="36dp" android:layout_gravity="center_vertical" android:background="#26FFFFFF" />
                     <LinearLayout android:id="@+id/isoCell" style="@style/DeckCell" android:contentDescription="ISO">
                         <TextView style="@style/MonoLabel" android:text="ISO" />
                         <TextView android:id="@+id/isoValue" style="@style/MonoValue" android:text="AUTO" />
                     </LinearLayout>
+                    <View android:layout_width="1dp" android:layout_height="36dp" android:layout_gravity="center_vertical" android:background="#26FFFFFF" />
+                    <LinearLayout android:id="@+id/awbBtn" style="@style/DeckCell" android:layout_weight="1.1"
+                        android:contentDescription="White balance">
+                        <TextView android:id="@+id/awbText" style="@style/Mono" android:textSize="14sp" android:textStyle="bold" android:text="AWB" />
+                        <TextView android:id="@+id/wbValue" style="@style/Mono" android:layout_marginTop="4dp" android:textSize="10sp"
+                            android:textColor="#8CFFFFFF" android:text="AUTO" />
+                    </LinearLayout>
                 </LinearLayout>
 
-                <LinearLayout android:id="@+id/awbBtn" style="@style/DeckKey" android:layout_width="66dp"
-                    android:layout_marginStart="6dp" android:contentDescription="White balance">
-                    <TextView android:id="@+id/awbText" style="@style/Mono" android:textSize="15sp" android:textStyle="bold" android:text="AWB" />
-                    <TextView android:id="@+id/wbValue" style="@style/Mono" android:layout_marginTop="3dp" android:textSize="9.5sp"
-                        android:textColor="#8CFFFFFF" android:text="AUTO" />
-                </LinearLayout>
+                <!-- self-timer squircle -->
+                <TextView
+                    android:id="@+id/timerBtn"
+                    style="@style/Mono"
+                    android:layout_width="56dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/key_bg"
+                    android:gravity="center"
+                    android:drawableTop="@drawable/ic_timer"
+                    android:drawablePadding="2dp"
+                    android:textSize="10sp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="Self-timer"
+                    android:text="" />
 
-                <LinearLayout android:id="@+id/afBtn" style="@style/DeckKey" android:layout_width="58dp"
-                    android:layout_marginStart="6dp" android:contentDescription="Focus">
-                    <TextView android:id="@+id/afText" style="@style/Mono" android:textSize="16sp" android:textStyle="bold" android:text="AF" />
+                <!-- AE / AF mode keys, stacked like the sample's mode dial -->
+                <LinearLayout
+                    android:layout_width="56dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout android:id="@+id/aeBtn" style="@style/DeckKey" android:layout_width="match_parent"
+                        android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="4dp"
+                        android:contentDescription="Auto exposure. Tap to lock or return to auto.">
+                        <TextView android:id="@+id/aeText" style="@style/Mono" android:textSize="15sp" android:textStyle="bold" android:text="AE" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/afBtn" style="@style/DeckKey" android:layout_width="match_parent"
+                        android:layout_height="0dp" android:layout_weight="1"
+                        android:contentDescription="Focus">
+                        <TextView android:id="@+id/afText" style="@style/Mono" android:textSize="15sp" android:textStyle="bold" android:text="AF" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
 
@@ -254,12 +312,12 @@
             <LinearLayout
                 android:id="@+id/dialRow"
                 android:layout_width="match_parent"
-                android:layout_height="68dp"
+                android:layout_height="76dp"
                 android:orientation="horizontal"
                 android:visibility="gone">
 
                 <LinearLayout android:id="@+id/paramKey" style="@style/DeckKey" android:layout_width="62dp"
-                    android:background="@drawable/key_round" android:contentDescription="Back to auto">
+                    android:contentDescription="Back to auto">
                     <TextView android:id="@+id/paramBtn" style="@style/Mono" android:textSize="13sp" android:textStyle="bold" android:text="EV" />
                     <TextView android:id="@+id/paramSub" style="@style/Mono" android:layout_marginTop="2dp" android:textSize="8.5sp"
                         android:textColor="#8CFFFFFF" android:text="AUTO" />
@@ -283,7 +341,7 @@
                 </FrameLayout>
 
                 <LinearLayout android:id="@+id/dialDone" style="@style/DeckKey" android:layout_width="62dp"
-                    android:background="@drawable/key_round" android:contentDescription="Done">
+                    android:contentDescription="Done">
                     <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_check"
                         android:importantForAccessibility="no" />
                 </LinearLayout>
@@ -299,15 +357,21 @@
                 android:visibility="gone" />
         </FrameLayout>
 
-        <!-- shutter well: centre focus · custom slots · shutter · histogram · flash/timer -->
+        <!-- utility well: settings · centre focus · C1/C2 · histogram · clean view -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="100dp"
-            android:layout_marginTop="12dp"
+            android:layout_height="56dp"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="6dp"
             android:background="@drawable/well_bg">
+
+            <ImageView
+                android:id="@+id/settingsBtn"
+                style="@style/DeckIcon"
+                android:src="@drawable/ic_settings"
+                android:contentDescription="Settings" />
 
             <ImageView
                 android:id="@+id/centerBtn"
@@ -317,9 +381,8 @@
 
             <LinearLayout
                 android:id="@+id/customKey"
-                android:layout_width="0dp"
-                android:layout_height="64dp"
-                android:layout_weight="1"
+                android:layout_width="64dp"
+                android:layout_height="44dp"
                 android:layout_marginStart="2dp"
                 android:orientation="vertical"
                 android:gravity="center"
@@ -327,16 +390,74 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="Custom settings C1 and C2. Tap to switch, long-press to save.">
-                <TextView android:id="@+id/customMain" style="@style/Mono" android:textSize="17sp" android:textStyle="bold" android:text="C1" />
-                <TextView android:id="@+id/customAlt" style="@style/Mono" android:layout_marginTop="3dp" android:textSize="10sp"
+                <TextView android:id="@+id/customMain" style="@style/Mono" android:textSize="15sp" android:textStyle="bold" android:text="C1" />
+                <TextView android:id="@+id/customAlt" style="@style/Mono" android:layout_marginTop="2dp" android:textSize="9sp"
                     android:textColor="#66FFFFFF" android:text="C2" />
             </LinearLayout>
 
             <FrameLayout
-                android:id="@+id/shutterButton"
-                android:layout_width="88dp"
-                android:layout_height="88dp"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
                 android:layout_marginHorizontal="8dp"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="8dp"
+                android:background="@drawable/cell_bg">
+
+                <com.mehedi.fndrcam.HistogramView
+                    android:id="@+id/histogram"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </FrameLayout>
+
+            <ImageView
+                android:id="@+id/hideBtn"
+                style="@style/DeckIcon"
+                android:src="@drawable/ic_eye_off"
+                android:contentDescription="Hide viewfinder overlays" />
+        </LinearLayout>
+
+        <!-- bottom row: gallery · shutter · film recipe card -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="92dp"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <LinearLayout
+                android:id="@+id/galleryBox"
+                android:layout_width="76dp"
+                android:layout_height="72dp"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:background="@drawable/card_dark"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Gallery">
+
+                <ImageView
+                    android:id="@+id/galleryThumb"
+                    android:layout_width="46dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/thumb_bg"
+                    android:scaleType="centerCrop"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/shotCount"
+                    style="@style/Mono"
+                    android:layout_marginTop="3dp"
+                    android:textSize="11sp"
+                    android:textColor="#99FFFFFF"
+                    android:text="0" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:id="@+id/shutterButton"
+                android:layout_width="84dp"
+                android:layout_height="84dp"
+                android:layout_marginHorizontal="12dp"
                 android:background="@drawable/shutter_ring2"
                 android:contentDescription="Shutter"
                 android:clickable="true"
@@ -344,8 +465,8 @@
 
                 <View
                     android:id="@+id/shutterCore"
-                    android:layout_width="74dp"
-                    android:layout_height="74dp"
+                    android:layout_width="70dp"
+                    android:layout_height="70dp"
                     android:layout_gravity="center"
                     android:background="@drawable/shutter_face" />
 
@@ -359,102 +480,10 @@
             </FrameLayout>
 
             <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="64dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="2dp"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="12dp"
-                android:background="@drawable/cell_bg">
-
-                <com.mehedi.fndrcam.HistogramView
-                    android:id="@+id/histogram"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
-            </FrameLayout>
-
-            <LinearLayout
-                android:layout_width="40dp"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:gravity="center">
-
-                <ImageView
-                    android:id="@+id/flashBtn"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:scaleType="center"
-                    android:src="@drawable/ic_flash_off"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:contentDescription="Flash" />
-
-                <TextView
-                    android:id="@+id/timerBtn"
-                    style="@style/Mono"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:gravity="center"
-                    android:drawableTop="@drawable/ic_timer"
-                    android:textSize="8sp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:contentDescription="Self-timer"
-                    android:text="" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- bottom row: clean view · gallery · recipe · flip -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="60dp"
-            android:layout_marginTop="12dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <ImageView
-                android:id="@+id/hideBtn"
-                style="@style/DeckIcon"
-                android:src="@drawable/ic_eye_off"
-                android:contentDescription="Hide viewfinder overlays" />
-
-            <LinearLayout
-                android:id="@+id/galleryBox"
-                android:layout_width="wrap_content"
-                android:layout_height="58dp"
-                android:layout_marginStart="6dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingStart="7dp"
-                android:paddingEnd="14dp"
-                android:background="@drawable/card_dark"
-                android:clickable="true"
-                android:focusable="true"
-                android:contentDescription="Gallery">
-
-                <ImageView
-                    android:id="@+id/galleryThumb"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/thumb_bg"
-                    android:scaleType="centerCrop"
-                    android:importantForAccessibility="no" />
-
-                <TextView
-                    android:id="@+id/shotCount"
-                    style="@style/Mono"
-                    android:layout_marginStart="10dp"
-                    android:textSize="16sp"
-                    android:textColor="#80FFFFFF"
-                    android:text="0" />
-            </LinearLayout>
-
-            <FrameLayout
                 android:id="@+id/lookChip"
                 android:layout_width="0dp"
-                android:layout_height="58dp"
+                android:layout_height="72dp"
                 android:layout_weight="1"
-                android:layout_marginHorizontal="8dp"
                 android:padding="5dp"
                 android:background="@drawable/card_dark"
                 android:clickable="true"
@@ -469,18 +498,16 @@
                     android:gravity="center"
                     android:paddingHorizontal="8dp"
                     android:background="@drawable/look_chip"
+                    android:duplicateParentState="true"
+                    android:drawableStart="@drawable/ic_film"
+                    android:drawableTint="#FF2A1E05"
+                    android:drawablePadding="6dp"
                     android:ellipsize="end"
-                    android:textColor="#FFD4F56A"
-                    android:textSize="16sp"
+                    android:textColor="#FF2A1E05"
+                    android:textSize="15sp"
                     android:textStyle="bold"
                     android:text="Natural" />
             </FrameLayout>
-
-            <ImageView
-                android:id="@+id/flipBtn"
-                style="@style/DeckIcon"
-                android:src="@drawable/ic_sync"
-                android:contentDescription="Switch camera" />
         </LinearLayout>
     </LinearLayout>
 
