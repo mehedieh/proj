@@ -97,11 +97,11 @@ class RulerDial @JvmOverloads constructor(
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#B8B3AA"); textSize = 9f * density; textAlign = Paint.Align.CENTER
-        typeface = AppFonts.regular(context); letterSpacing = 0.04f
+        typeface = AppFonts.regular(context); letterSpacing = 0f; fontFeatureSettings = "tnum"
     }
     private val readoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#EDEAE4"); textSize = 14f * density; textAlign = Paint.Align.CENTER
-        typeface = AppFonts.semiBold(context); letterSpacing = 0.04f; fontFeatureSettings = "tnum"
+        typeface = AppFonts.semiBold(context); letterSpacing = -0.01f; fontFeatureSettings = "tnum"
     }
 
     fun setItems(count: Int, index: Int, labelOf: (Int) -> String, majorOf: (Int) -> String?) {

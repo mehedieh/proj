@@ -4,7 +4,7 @@
     
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#050505">
+    android:background="#171717">
 
     <com.mehedi.fndrcam.editor.gl.EditorGLView
         android:id="@+id/glView"
@@ -45,6 +45,8 @@
         android:padding="32dp"
         android:textColor="#FFF2F2F2"
         android:textSize="14sp"
+        android:letterSpacing="-0.01"
+        android:lineSpacingExtra="4dp"
         android:fontFamily="@font/inter"
         android:visibility="gone" />
 
@@ -56,7 +58,7 @@
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingHorizontal="8dp"
-        android:paddingVertical="6dp">
+        android:paddingVertical="8dp">
 
         <com.mehedi.fndrcam.editor.ui.MatteIconButton
             android:id="@+id/backBtn"
@@ -87,23 +89,27 @@
                     android:maxLines="1"
                     android:textColor="#FFF2F2F2"
                     android:textSize="13sp"
-                    android:fontFamily="@font/inter_medium"
+                    android:letterSpacing="-0.01"
+                    android:includeFontPadding="false"
+                    android:fontFamily="@font/inter_semibold"
                     android:background="@drawable/badge"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="3dp" />
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="5dp" />
 
                 <TextView
                     android:id="@+id/rawBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="8dp"
                     android:background="@drawable/badge"
-                    android:paddingHorizontal="5dp"
-                    android:paddingVertical="1dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="4dp"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.06"
                     android:text="RAW"
                     android:textColor="#FFF2F2F2"
                     android:textSize="9sp"
-                    android:fontFamily="@font/inter_medium"
+                    android:fontFamily="@font/inter_semibold"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -113,8 +119,11 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:background="@drawable/badge"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="2dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.01"
+                android:fontFeatureSettings="tnum"
                 android:textColor="#FFC8C8C8"
                 android:textSize="11sp"
                 android:fontFamily="@font/inter" />
@@ -183,7 +192,7 @@
                 android:layout_height="56dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingHorizontal="10dp" />
+                android:paddingHorizontal="12dp" />
         </HorizontalScrollView>
 
         <com.mehedi.fndrcam.editor.ui.MatteSheet

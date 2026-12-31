@@ -49,12 +49,13 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:paddingStart="8dp"
-        android:paddingEnd="6dp"
-        android:paddingBottom="7dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="8dp"
         android:textColor="#FFF2F2F2"
-        android:textSize="10sp"
-        android:letterSpacing="0.03"
-        android:fontFamily="@font/inter_medium"
+        android:textSize="11sp"
+        android:letterSpacing="-0.01"
+        android:includeFontPadding="false"
+        android:fontFamily="@font/inter_semibold"
         android:maxLines="1"
         android:ellipsize="end" />
 

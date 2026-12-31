@@ -45,11 +45,11 @@ fun BottomRow(
             Row(
                 Modifier.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                        .background(CamTokens.SurfacePressed)
+                        .background(CamTokens.SurfacePressed).matteGrain()
                         .border(1.dp, CamTokens.SelectedBorder, RoundedCornerShape(12.dp))
                         .matteInnerEdge(RoundedCornerShape(12.dp), recessed = true),
                     contentAlignment = Alignment.Center
@@ -61,14 +61,18 @@ fun BottomRow(
                             contentScale = ContentScale.Crop
                         )
                     } else {
-                        Text("—", color = CamTokens.Faint, fontSize = 12.sp)
+                        Text("—", color = CamTokens.Faint, style = CamType.LabelSmall)
                     }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(shotCount.toString(), color = CamTokens.Ink, fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("GAL", color = CamTokens.Muted, fontSize = 6.5.sp,
-                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, maxLines = 1)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(shotCount.toString(), color = CamTokens.Ink,
+                        style = CamType.ValueSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1)
+                    Text("GAL", color = CamTokens.Muted, style = CamType.Micro,
+                        maxLines = 1)
                 }
             }
         }
@@ -88,14 +92,14 @@ fun BottomRow(
                                     listOf(Color(0xFFBDBDBD), Color(0xFF9A9A9A), Color(0xFF828282))
                                 else
                                     listOf(CamTokens.ShutterHi, CamTokens.Shutter, CamTokens.ShutterLo),
-                                center = Offset(size.width * 0.38f, size.height * 0.34f),
-                                radius = size.width * 0.88f
+                                center = Offset(size.width * 0.40f, size.height * 0.36f),
+                                radius = size.width * 0.95f
                             )
                         )
                     }
                     .matteGrain(lightAlpha = 0.010f, darkAlpha = 0.022f)
                     .matteInnerEdge(CircleShape, lightFace = true)
-                    .border(1.5.dp, CamTokens.ShutterRing, CircleShape)
+                    .border(1.dp, CamTokens.ShutterRing, CircleShape)
             )
         }
         // Flip circle + mode pill

@@ -170,7 +170,7 @@ class MeReview(
     private fun chip(label: String, onClick: () -> Unit) = TextView(a).apply {
         text = label
         textSize = 11f
-        letterSpacing = 0.12f
+        letterSpacing = 0.08f
         typeface = AppFonts.medium(context)
         gravity = Gravity.CENTER
         setPadding((14 * d).toInt(), 0, (14 * d).toInt(), 0)
@@ -213,13 +213,13 @@ class MeReview(
             setPadding((16 * d).toInt(), (14 * d).toInt(), (16 * d).toInt(), (6 * d).toInt())
         }
         top.addView(TextView(a).apply {
-            text = "‹  CAMERA"; textSize = 12f; letterSpacing = 0.12f; setTextColor(Color.WHITE)
+            text = "‹  CAMERA"; textSize = 12f; letterSpacing = 0.08f; setTextColor(Color.WHITE)
             typeface = AppFonts.medium(context)
             setPadding(0, (8 * d).toInt(), (16 * d).toInt(), (8 * d).toInt())
             setOnClickListener { onClose(p); dialog.dismiss() }
         })
         top.addView(TextView(a).apply {
-            text = "MULTIPLE EXPOSURE · ${s.count}"; textSize = 12f; letterSpacing = 0.12f
+            text = "MULTIPLE EXPOSURE · ${s.count}"; textSize = 12f; letterSpacing = 0.08f
             setTextColor(Color.rgb(0x9A, 0x9A, 0x9A)); typeface = AppFonts.regular(context)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             gravity = Gravity.END
@@ -233,7 +233,7 @@ class MeReview(
         stage.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stage.addView(TextView(a).apply {
             text = "DRAG · PINCH · TWIST TO PLACE THE SECOND EXPOSURE"
-            textSize = 9.5f; letterSpacing = 0.12f; setTextColor(Color.rgb(0xC8, 0xC8, 0xC8))
+            textSize = 10f; letterSpacing = 0.08f; setTextColor(Color.rgb(0xC8, 0xC8, 0xC8))
             typeface = AppFonts.regular(context)
             background = GradientDrawable().apply {
                 cornerRadius = 999f * d; setColor(Color.rgb(0x14, 0x14, 0x14))
@@ -290,7 +290,7 @@ class MeReview(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = (10 * d).toInt() }
                 addView(TextView(a).apply {
-                    text = label; textSize = 9.5f; letterSpacing = 0.12f
+                    text = label; textSize = 10f; letterSpacing = 0.08f
                     typeface = AppFonts.medium(context)
                     setTextColor(Color.rgb(0xC8, 0xC8, 0xC8)); gravity = Gravity.CENTER
                 })
@@ -323,7 +323,7 @@ class MeReview(
             setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (16 * d).toInt())
         }
         fun button(t: String, primary: Boolean, weight: Float, click: () -> Unit) = TextView(a).apply {
-            text = t; textSize = 13f; letterSpacing = 0.12f; gravity = Gravity.CENTER
+            text = t; textSize = 13f; letterSpacing = 0.08f; gravity = Gravity.CENTER
             typeface = AppFonts.medium(context)
             layoutParams = LinearLayout.LayoutParams(0, (50 * d).toInt(), weight).apply { marginEnd = (8 * d).toInt() }
             style(this, primary)

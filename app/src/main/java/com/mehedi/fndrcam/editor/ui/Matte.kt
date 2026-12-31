@@ -42,8 +42,8 @@ import kotlin.math.min
  */
 object MatteTokens {
     // colour — solid only; alpha tokens below are for text/icon content, never panels
-    const val BG = 0x050505
-    const val FILL = 0x141414                 // sheet / panel
+    const val BG = 0x171717
+    const val FILL = 0x1A1A1A                 // sheet / panel
     const val FILL_FALLBACK = 0x1A1A1A        // raised control
     const val RAISED = 0x1E1E1E
     const val WELL = 0x0E0E0E                 // recessed track / groove
@@ -52,7 +52,7 @@ object MatteTokens {
     const val FILL_ALPHA_FALLBACK = 1f
     const val FILL_ALPHA_BOOST = 1f
     const val SELECTED_ALPHA = 1f             // tonal graphite selected fill (never white block)
-    const val NOISE_ALPHA = 0.032f   // fine matte grain, reference texture
+    const val NOISE_ALPHA = 0.06f    // fine micro-grain (v24 reference material)
     const val HAIRLINE_ALPHA = 0.16f
     const val CONTENT_ALPHA = 0.95f
     const val SECONDARY_ALPHA = 0.60f
@@ -73,11 +73,18 @@ object MatteTokens {
     const val ELEVATION = 2f
     fun space(n: Int) = 4f * n                // 4dp grid
 
-    // type (sp)
-    const val TYPE_TITLE = 15f
+    // type scale (sp) — mirrors CamType in Compose; SF treatment on Inter:
+    // tight tracking, Semibold labels, Medium values, Regular secondary.
+    const val TYPE_DISPLAY = 27f
+    const val TYPE_TITLE = 17f
+    const val TYPE_VALUE = 15f
     const val TYPE_BODY = 13f
     const val TYPE_LABEL = 12f
-    const val TYPE_CAPTION = 10.5f
+    const val TYPE_CAPTION = 11f
+    const val TYPE_MICRO = 9f
+    const val TRACK_TIGHT = -0.02f   // headlines / display
+    const val TRACK_LABEL = -0.01f   // labels / values / body
+    const val TRACK_CAPS = 0.08f     // small-caps section labels only
 
     // motion (ms)
     const val FAST = 150L
@@ -125,7 +132,7 @@ object MatteGrain {
             s = s * 1103515245 + 12345
             return ((s ushr 16) and 0x7FFF) / 32767f
         }
-        List(340) { i -> Triple(next(), next(), i % 2 == 0) }
+        List(1500) { i -> Triple(next(), next(), i % 2 == 0) }
     }
 }
 
@@ -185,10 +192,10 @@ class MatteDrawable(private val ctx: Context, private val shape: Int, private va
             primaryFill && pressedFill -> 0xE8E8E8 to 0xD2D2D2
             primaryFill -> 0xF7F7F7 to 0xE2E2E2
             selectedFill && pressedFill -> 0x2E2E2E to 0x232323
-            selectedFill -> 0x383838 to 0x282828
+            selectedFill -> 0x363636 to 0x282828
             recessed || pressedFill -> 0x0D0D0D to 0x191919
-            shape == SHEET -> 0x1B1B1B to 0x101010
-            else -> 0x242424 to 0x161616
+            shape == SHEET -> 0x181818 to 0x0E0E0E
+            else -> 0x202020 to 0x121212
         }
         fill.shader = LinearGradient(
             0f, rect.top, 0f, rect.bottom,
@@ -201,31 +208,48 @@ class MatteDrawable(private val ctx: Context, private val shape: Int, private va
         fill.shader = null
         canvas.save()
         canvas.clipPath(path)
-        // Fine deterministic grain, same seed/tile as the Compose texture.
+        // Fine uniform micro-grain (v24): deterministic shared tile,
+        // light + dark specks, clipped to the shape. Same seed/period
+        // family as Compose MatteTexture so all screens share one material.
         run {
-            val tilePx = MatteTokens.dp(ctx, 85f)
-            val light = Paint().apply {
-                color = Color.WHITE
-                alpha = ((if (primaryFill) 0.012f else MatteTokens.NOISE_ALPHA) * alphaFactor).toInt()
+            val tilePx = MatteTokens.dp(ctx, 96f)
+            val grainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                strokeWidth = max(1f, MatteTokens.dp(ctx, 0.55f))
+                strokeCap = Paint.Cap.ROUND
             }
-            val dark = Paint().apply {
-                color = Color.BLACK
-                alpha = ((if (primaryFill) 0.018f else 0.038f) * alphaFactor).toInt()
-            }
-            val r = max(0.7f, MatteTokens.dp(ctx, 0.45f))
-            var ty = rect.top - tilePx
-            while (ty < rect.bottom) {
-                var tx = rect.left - tilePx
-                while (tx < rect.right) {
+            val lightA = if (primaryFill) 0.03f else 0.055f
+            val darkA = if (primaryFill) 0.05f else 0.075f
+            var oy = rect.top
+            while (oy < rect.bottom) {
+                var ox = rect.left
+                while (ox < rect.right) {
                     for ((fx, fy, isLight) in MatteGrain.tile) {
-                        val x = tx + fx * tilePx; val y = ty + fy * tilePx
-                        if (x in rect.left..rect.right && y in rect.top..rect.bottom) {
-                            canvas.drawCircle(x, y, r, if (isLight) light else dark)
-                        }
+                        grainPaint.color = if (isLight)
+                            Color.argb((lightA * alphaFactor).toInt(), 255, 255, 255)
+                        else Color.argb((darkA * alphaFactor).toInt(), 0, 0, 0)
+                        canvas.drawPoint(ox + fx * tilePx, oy + fy * tilePx, grainPaint)
                     }
-                    tx += tilePx
+                    ox += tilePx
                 }
-                ty += tilePx
+                oy += tilePx
+            }
+            // Gentle edge ambient occlusion: inset strokes fading inward.
+            val aoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+            for (i in 1..2) {
+                val inset = MatteTokens.dp(ctx, 1.6f * i)
+                if (rect.width() <= inset * 2 || rect.height() <= inset * 2) break
+                val inner = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+                val ip = Path()
+                when (shape) {
+                    CIRCLE -> ip.addOval(inner, Path.Direction.CW)
+                    PILL -> { val r = inner.height() / 2f; ip.addRoundRect(inner, r, r, Path.Direction.CW) }
+                    SHEET -> { val r = MatteTokens.dp(ctx, MatteTokens.SHEET_RADIUS)
+                        ip.addRoundRect(inner, floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f), Path.Direction.CW) }
+                    else -> { val r = MatteTokens.dp(ctx, radiusDp); ip.addRoundRect(inner, r, r, Path.Direction.CW) }
+                }
+                aoPaint.strokeWidth = MatteTokens.dp(ctx, 1.4f)
+                aoPaint.color = Color.argb(((if (primaryFill) 0.08f else 0.16f) * (1f - i * 0.38f) * alphaFactor).toInt(), 0, 0, 0)
+                canvas.drawPath(ip, aoPaint)
             }
         }
         // Physical inner edge: raised = top highlight + bottom shade;
@@ -379,15 +403,23 @@ class MattePill @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         bg.outline(this)
         elevation = MatteTokens.dp(ctx, MatteTokens.ELEVATION)
         val pad = MatteTokens.dp(ctx, MatteTokens.PILL_PAD).toInt()
-        setPadding(pad - MatteTokens.dp(ctx, 4f).toInt(), 0, pad, 0)
+        setPadding(pad, 0, pad, 0)
         minimumHeight = MatteTokens.dp(ctx, MatteTokens.TOUCH).toInt()
         val s = MatteTokens.dp(ctx, 20f).toInt()
-        addView(icon, LayoutParams(s, s).apply { marginEnd = MatteTokens.dp(ctx, 8f).toInt() })
+        addView(icon, LayoutParams(s, s).apply { marginEnd = MatteTokens.dp(ctx, 6f).toInt() })
         val col = LinearLayout(ctx).apply { orientation = VERTICAL }
         label.textSize = MatteTokens.TYPE_BODY
         label.typeface = MatteTokens.typefaceSemiBold(ctx)
+        label.letterSpacing = MatteTokens.TRACK_LABEL
+        label.includeFontPadding = false
+        label.maxLines = 1
+        label.ellipsize = android.text.TextUtils.TruncateAt.END
         subtitle.textSize = MatteTokens.TYPE_CAPTION
         subtitle.typeface = MatteTokens.typeface(ctx)
+        subtitle.letterSpacing = MatteTokens.TRACK_LABEL
+        subtitle.includeFontPadding = false
+        subtitle.maxLines = 1
+        subtitle.ellipsize = android.text.TextUtils.TruncateAt.END
         col.addView(label); col.addView(subtitle)
         addView(col)
         isClickable = true
@@ -451,9 +483,13 @@ class MatteChip @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         gravity = Gravity.CENTER
         textSize = MatteTokens.TYPE_LABEL
         typeface = MatteTokens.typefaceSemiBold(ctx)
-        val p = MatteTokens.dp(ctx, 14f).toInt()
+        letterSpacing = MatteTokens.TRACK_LABEL
+        includeFontPadding = false
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        val p = MatteTokens.dp(ctx, 16f).toInt()
         setPadding(p, 0, p, 0)
-        minHeight = MatteTokens.dp(ctx, 32f).toInt()
+        minHeight = MatteTokens.dp(ctx, 36f).toInt()
         minWidth = MatteTokens.dp(ctx, 48f).toInt()
         isClickable = true
         isFocusable = true
@@ -513,8 +549,12 @@ class MatteSegmentedControl @JvmOverloads constructor(ctx: Context, attrs: Attri
                 gravity = Gravity.CENTER
                 textSize = MatteTokens.TYPE_BODY
                 typeface = MatteTokens.typefaceSemiBold(context)
-                minHeight = MatteTokens.dp(context, 36f).toInt()
-                val p = MatteTokens.dp(context, 14f).toInt()
+                letterSpacing = MatteTokens.TRACK_LABEL
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                minHeight = MatteTokens.dp(context, 40f).toInt()
+                val p = MatteTokens.dp(context, 16f).toInt()
                 setPadding(p, 0, p, 0)
                 isClickable = true
                 isFocusable = true
@@ -771,7 +811,7 @@ class MatteSwitch @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         canvas.clipPath(clip)
         // labels opposite the thumb: ON white, OFF muted grey
         val f = fraction.coerceIn(0f, 1f)
-        textPaint.textSize = 10.5f * d
+        textPaint.textSize = 11f * d
         val baseline = track.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f
         textPaint.color = Color.WHITE
         textPaint.alpha = (alpha * f).toInt()

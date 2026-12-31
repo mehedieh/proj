@@ -105,10 +105,14 @@ class BinActivity : AppCompatActivity() {
             box.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             val t = TextView(parent.context).apply {
                 textSize = 10f
-                typeface = AppFonts.medium(context)
+                typeface = AppFonts.semiBold(context)
+                letterSpacing = -0.01f
+                includeFontPadding = false
+                fontFeatureSettings = "tnum"
+                maxLines = 1
                 setTextColor(Color.WHITE)
                 setBackgroundResource(R.drawable.timer_chip)
-                setPadding((7 * d).toInt(), (3 * d).toInt(), (7 * d).toInt(), (3 * d).toInt())
+                setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt())
             }
             box.addView(t, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.START).apply { leftMargin = (6 * d).toInt(); bottomMargin = (6 * d).toInt() })

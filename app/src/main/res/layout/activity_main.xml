@@ -77,15 +77,15 @@
                 android:elevation="2dp">
 
                 <TextView android:id="@+id/rawChip" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
-                    android:paddingHorizontal="4dp" android:fontFamily="@font/inter_medium" android:textSize="10.5sp" android:text="JPG"
+                    android:paddingHorizontal="4dp" android:fontFamily="@font/inter_medium" android:textSize="11sp" android:text="JPG"
                     android:clickable="true" android:focusable="true" android:contentDescription="RAW on or off" />
-                <TextView style="@style/Mono" android:textSize="10.5sp" android:textColor="#FF6A6A6A" android:text="·" />
+                <TextView style="@style/Mono" android:textSize="11sp" android:textColor="#FF6A6A6A" android:text="·" />
                 <TextView android:id="@+id/resChip" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
-                    android:paddingHorizontal="4dp" android:fontFamily="@font/inter_medium" android:textSize="10.5sp" android:text="12MP"
+                    android:paddingHorizontal="4dp" android:fontFamily="@font/inter_medium" android:textSize="11sp" android:text="12MP"
                     android:clickable="true" android:focusable="true" android:contentDescription="Resolution" />
-                <TextView style="@style/Mono" android:textSize="10.5sp" android:textColor="#FF6A6A6A" android:text="·" />
+                <TextView style="@style/Mono" android:textSize="11sp" android:textColor="#FF6A6A6A" android:text="·" />
                 <TextView android:id="@+id/aspectBtn" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
-                    android:paddingHorizontal="4dp" android:fontFamily="@font/inter_medium" android:textSize="10.5sp" android:text="4:3"
+                    android:paddingHorizontal="4dp" android:fontFamily="@font/inter_medium" android:textSize="11sp" android:text="4:3"
                     android:clickable="true" android:focusable="true" android:contentDescription="Aspect ratio" />
             </LinearLayout>
 
@@ -152,9 +152,9 @@
         <TextView android:id="@+id/shotsLeft" style="@style/Mono" android:fontFamily="@font/inter_medium" android:textSize="13sp"
             android:shadowColor="#99000000" android:shadowRadius="3" android:text="—" />
         <TextView android:id="@+id/shotsLabel" style="@style/Mono" android:layout_marginTop="2dp" android:textColor="#FFC8C8C8"
-            android:textSize="8sp" android:letterSpacing="0.18" android:shadowColor="#99000000" android:shadowRadius="3" android:text="SHOTS LEFT" />
+            android:textSize="8sp" android:letterSpacing="0.1" android:shadowColor="#99000000" android:shadowRadius="3" android:text="SHOTS LEFT" />
         <TextView android:id="@+id/savingLabel" style="@style/Mono" android:layout_marginTop="6dp" android:textColor="@color/lime"
-            android:textSize="9sp" android:letterSpacing="0.12" android:visibility="gone" android:text="DEVELOPING" />
+            android:textSize="9sp" android:letterSpacing="0.08" android:visibility="gone" android:text="DEVELOPING" />
     </LinearLayout>
 
     <TextView
@@ -346,7 +346,7 @@
                         android:paddingVertical="4dp"
                         android:fontFamily="@font/inter_medium"
                         android:textSize="10sp"
-                        android:letterSpacing="0.06"
+                        android:letterSpacing="0.04"
                         android:textColor="#FFC8C8C8"
                         android:text="AUTO" />
                 </LinearLayout>
@@ -428,8 +428,8 @@
 
                 <LinearLayout android:id="@+id/paramKey" style="@style/DeckKey" android:layout_width="58dp"
                     android:contentDescription="Back to auto">
-                    <TextView android:id="@+id/paramBtn" style="@style/Mono" android:fontFamily="@font/inter_medium" android:textSize="12.5sp" android:text="EV" />
-                    <TextView android:id="@+id/paramSub" style="@style/Mono" android:layout_marginTop="2dp" android:textSize="8.5sp"
+                    <TextView android:id="@+id/paramBtn" style="@style/Mono" android:fontFamily="@font/inter_medium" android:textSize="12sp" android:text="EV" />
+                    <TextView android:id="@+id/paramSub" style="@style/Mono" android:layout_marginTop="2dp" android:textSize="9sp"
                         android:textColor="#FF9A9A9A" android:text="AUTO" />
                 </LinearLayout>
 
@@ -510,7 +510,7 @@
                 android:focusable="true"
                 android:contentDescription="Custom settings C1 and C2. Tap to switch, long-press to save.">
                 <TextView android:id="@+id/customMain" style="@style/Mono" android:fontFamily="@font/inter_medium" android:textSize="11sp" android:text="C1" />
-                <TextView android:id="@+id/customAlt" style="@style/Mono" android:layout_marginTop="1dp" android:textSize="8.5sp"
+                <TextView android:id="@+id/customAlt" style="@style/Mono" android:layout_marginTop="1dp" android:textSize="9sp"
                     android:textColor="#FF6A6A6A" android:text="C2" />
             </LinearLayout>
 
@@ -733,7 +733,7 @@
                 android:gravity="center"
                 android:textColor="#FF9A9A9A"
                 android:textSize="11sp"
-                android:letterSpacing="0.22"
+                android:letterSpacing="0.12"
                 android:text="EDIT RECIPE" />
 
             <ImageView

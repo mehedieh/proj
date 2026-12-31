@@ -5,9 +5,12 @@ import android.graphics.Typeface
 
 /**
  * App-wide Inter typefaces (SIL Open Font License 1.1; licence in
- * res/raw/inter_license.txt). Inter is the closest freely bundleable
- * SF Pro-like family: SF Pro itself cannot be redistributed in an Android app.
- * Fonts are subset to Latin + the symbols the UI uses to keep the APK lean.
+ * res/raw/inter_license.txt). SF Pro cannot legally be bundled in an
+ * Android APK, so it is not downloaded or shipped; Inter gets the SF
+ * treatment instead (tight -0.01/-0.02em tracking, Semibold labels /
+ * Medium values / Regular secondary, tabular figures via
+ * fontFeatureSettings = "tnum" on readouts). Fonts are subset to Latin +
+ * the symbols the UI uses to keep the APK lean.
  */
 object AppFonts {
     private val cache = HashMap<Int, Typeface>()

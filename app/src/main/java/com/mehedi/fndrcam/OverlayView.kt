@@ -26,7 +26,16 @@ class OverlayView @JvmOverloads constructor(
         const val GRID_QUARTERS = 2
         const val GRID_GOLDEN = 3
         const val GRID_CROSS = 4
-        val GRID_NAMES = listOf("OFF", "3×3", "4×4", "GOLDEN", "CROSS")
+        /** Both frame diagonals plus 45° lines from each corner (diagonal method). */
+        const val GRID_DIAGONAL = 5
+        /**
+         * Square-celled grid: lines spaced by a quarter of the frame's short
+         * side on both axes, so cells stay square at any aspect — distinct
+         * from [GRID_QUARTERS] (4×4), whose cells stretch with the frame.
+         */
+        const val GRID_SQUARE = 6
+        // Appended only: existing indices (and saved prefs) are unchanged.
+        val GRID_NAMES = listOf("OFF", "3×3", "4×4", "GOLDEN", "CROSS", "DIAGONAL", "SQUARE")
     }
 
     private var aspectShort = 3
@@ -138,6 +147,8 @@ class OverlayView @JvmOverloads constructor(
             GRID_THIRDS -> lines(canvas, floatArrayOf(1 / 3f, 2 / 3f))
             GRID_QUARTERS -> lines(canvas, floatArrayOf(0.25f, 0.5f, 0.75f))
             GRID_GOLDEN -> lines(canvas, floatArrayOf(0.382f, 0.618f))
+            GRID_DIAGONAL -> diagonalLines(canvas)
+            GRID_SQUARE -> squareLines(canvas)
         }
 
         val cx = frame.centerX()
@@ -207,6 +218,37 @@ class OverlayView @JvmOverloads constructor(
         corners.addRect(frame, Path.Direction.CW)
         corners.addRoundRect(frame, rad, rad, Path.Direction.CW)
         canvas.drawPath(corners, mask)
+    }
+
+    /** Diagonal method: both corner-to-corner diagonals, plus a 45° line from each corner. */
+    private fun diagonalLines(canvas: Canvas) {
+        canvas.save()
+        canvas.clipRect(frame)
+        canvas.drawLine(frame.left, frame.top, frame.right, frame.bottom, gridPaint)
+        canvas.drawLine(frame.right, frame.top, frame.left, frame.bottom, gridPaint)
+        val d = maxOf(frame.width(), frame.height())
+        // 45° rays from each corner, clipped to the frame above
+        canvas.drawLine(frame.left, frame.top, frame.left + d, frame.top + d, gridPaint)
+        canvas.drawLine(frame.right, frame.top, frame.right - d, frame.top + d, gridPaint)
+        canvas.drawLine(frame.left, frame.bottom, frame.left + d, frame.bottom - d, gridPaint)
+        canvas.drawLine(frame.right, frame.bottom, frame.right - d, frame.bottom - d, gridPaint)
+        canvas.restore()
+    }
+
+    /** Square cells: spacing is a quarter of the short side on both axes, centred on the frame. */
+    private fun squareLines(canvas: Canvas) {
+        val step = minOf(frame.width(), frame.height()) / 4f
+        if (step <= 0f) return
+        var x = frame.centerX() - step * 2f
+        while (x < frame.right - 0.5f) {
+            if (x > frame.left + 0.5f) canvas.drawLine(x, frame.top, x, frame.bottom, gridPaint)
+            x += step
+        }
+        var y = frame.centerY() - step * 2f
+        while (y < frame.bottom - 0.5f) {
+            if (y > frame.top + 0.5f) canvas.drawLine(frame.left, y, frame.right, y, gridPaint)
+            y += step
+        }
     }
 
     private fun lines(canvas: Canvas, at: FloatArray) {

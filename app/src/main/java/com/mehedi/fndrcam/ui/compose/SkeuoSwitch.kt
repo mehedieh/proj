@@ -121,7 +121,7 @@ fun SkeuoSwitch(
         Box(
             Modifier.size(width, visualH)
                 .clip(RoundedCornerShape(11.dp))
-                .background(Brush.verticalGradient(listOf(SkeuoTokens.TrackTop, SkeuoTokens.TrackBottom)))
+                .background(Brush.verticalGradient(listOf(SkeuoTokens.TrackTop, SkeuoTokens.TrackBottom))).matteGrain(lightAlpha = 0.04f, darkAlpha = 0.06f)
                 .border(1.dp, Brush.verticalGradient(
                     listOf(Color.Black.copy(alpha = 0.85f), Color.White.copy(alpha = 0.08f))
                 ), RoundedCornerShape(11.dp))
@@ -151,13 +151,13 @@ fun SkeuoSwitch(
                 "ON", Modifier.align(Alignment.CenterStart).padding(start = if (compact) 7.dp else 11.dp)
                     .alpha(fraction),
                 color = SkeuoTokens.OnWhite, fontSize = if (compact) 9.sp else 11.sp,
-                fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp
+                fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp
             )
             Text(
                 "OFF", Modifier.align(Alignment.CenterEnd).padding(end = if (compact) 5.dp else 8.dp)
                     .alpha(1f - fraction),
-                color = SkeuoTokens.OffGrey, fontSize = if (compact) 8.sp else 9.5.sp,
-                fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp
+                color = SkeuoTokens.OffGrey, fontSize = if (compact) 8.sp else 10.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp
             )
             // raised thumb
             Box(
@@ -168,7 +168,7 @@ fun SkeuoSwitch(
                     .shadow(4.dp, RoundedCornerShape(8.dp),
                         ambientColor = Color.Black.copy(alpha = 0.55f), spotColor = Color.Black.copy(alpha = 0.55f))
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Brush.verticalGradient(listOf(SkeuoTokens.ThumbTop, SkeuoTokens.ThumbBottom)))
+                    .background(Brush.verticalGradient(listOf(SkeuoTokens.ThumbTop, SkeuoTokens.ThumbBottom))).matteGrain()
                     .border(1.dp, Brush.verticalGradient(
                         listOf(Color.White.copy(alpha = 0.20f), Color.Black.copy(alpha = 0.55f))
                     ), RoundedCornerShape(8.dp)),
@@ -229,7 +229,7 @@ fun SkeuoMultiSwitch(
         Box(
             Modifier.size(width, 38.dp)
                 .clip(RoundedCornerShape(11.dp))
-                .background(Brush.verticalGradient(listOf(SkeuoTokens.TrackTop, SkeuoTokens.TrackBottom)))
+                .background(Brush.verticalGradient(listOf(SkeuoTokens.TrackTop, SkeuoTokens.TrackBottom))).matteGrain(lightAlpha = 0.04f, darkAlpha = 0.06f)
                 .border(1.dp, Brush.verticalGradient(
                     listOf(Color.Black.copy(alpha = 0.85f), Color.White.copy(alpha = 0.08f))
                 ), RoundedCornerShape(11.dp))
@@ -278,7 +278,7 @@ fun SkeuoMultiSwitch(
                         Text(
                             label,
                             color = if (i == target) SkeuoTokens.OnWhite else SkeuoTokens.OffGrey,
-                            fontSize = 8.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp, maxLines = 1
+                            fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, maxLines = 1
                         )
                     }
                 }

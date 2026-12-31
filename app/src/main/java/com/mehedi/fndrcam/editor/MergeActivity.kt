@@ -78,7 +78,7 @@ class MergeActivity : AppCompatActivity() {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(text("‹ BACK", 13f).apply { setPadding(dp(16), dp(16), dp(16), dp(16)); setOnClickListener { finish() } })
-        top.addView(text("MERGE", 13f).apply { letterSpacing = 0.2f; gravity = Gravity.CENTER },
+        top.addView(text("MERGE", 13f).apply { letterSpacing = 0.1f; gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(View(this), LinearLayout.LayoutParams(dp(80), 1))
         root.addView(top)
@@ -141,7 +141,7 @@ class MergeActivity : AppCompatActivity() {
     }
 
     private fun pill(t: String, accent: Boolean = false, click: () -> Unit) = TextView(this).apply {
-        text = t; textSize = 12f; typeface = AppFonts.bold(context); gravity = Gravity.CENTER
+        text = t; textSize = 12f; typeface = AppFonts.semiBold(context); letterSpacing = -0.01f; includeFontPadding = false; gravity = Gravity.CENTER
         setTextColor(if (accent) Color.rgb(0x0A, 0x0A, 0x0A) else Color.WHITE)
         setBackgroundResource(if (accent) R.drawable.pill_btn_accent else R.drawable.pill_btn)
         isClickable = true; isFocusable = true

@@ -11,6 +11,37 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
+ * Long-exposure stacking accumulation, as a named shortcut over [BlendMode]:
+ * [BLUR] averages every frame (motion blur / ICM — moving subjects smear,
+ * still ones stay), [TRAILS] keeps the brightest pixel per position
+ * (light trails / star trails — bright paths accumulate, dark sky stays dark).
+ * Selecting one simply sets the matching blend mode in [MeParams]; all other
+ * blend modes remain available for creative multiple exposure.
+ */
+enum class StackMode(val label: String, val blendMode: BlendMode) {
+    BLUR("MOTION BLUR", BlendMode.AVERAGE),
+    TRAILS("LIGHT TRAILS", BlendMode.BRIGHT);
+
+    companion object {
+        /** The stack mode a blend mode corresponds to, or null for creative blends. */
+        fun fromBlendMode(mode: BlendMode): StackMode? = entries.firstOrNull { it.blendMode == mode }
+    }
+}
+
+/** Progress of a stacking / multiple-exposure sequence, for a progress UI. */
+data class StackProgress(
+    val count: Int,
+    val target: Int,
+    /** count / target, 0..1. */
+    val fraction: Float,
+    /** Milliseconds since the first frame (0 before it). */
+    val elapsedMs: Long,
+    /** Estimated milliseconds until the last frame, or null when unknown. */
+    val etaMs: Long?,
+    val stackMode: StackMode?,
+)
+
+/**
  * One multiple-exposure sequence (in-camera double exposure, as on Canon / Sony bodies).
  *
  * Each shot's camera JPEG is kept in the app cache. The first frame defines the geometry: later
@@ -27,11 +58,25 @@ import java.io.File
  * UI and runs on [worker]. State changes are @Synchronized; [count], [params] and [target] are
  * volatile so the UI can read them while a blend holds the lock.
  */
-class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boolean = true) {
+class MultiExposure(
+    ctx: Context,
+    params: MeParams,
+    target: Int,
+    val review: Boolean = true,
+    /** Motion-blur / light-trails accumulation; overrides [MeParams.mode] when set. */
+    stackMode: StackMode? = null,
+    /** Planned sequence duration for progress/ETA display; 0 = derive from frame timing. */
+    val plannedDurationMs: Long = 0L,
+) {
 
-    @Volatile var params: MeParams = params
+    @Volatile var params: MeParams =
+        if (stackMode != null) params.copy(mode = stackMode.blendMode) else params
         private set
     val mode: BlendMode get() = params.mode
+
+    /** Current stacking accumulation, derived from the blend mode (null = creative blend). */
+    @Volatile var stackMode: StackMode? = stackMode ?: StackMode.fromBlendMode(params.mode)
+        private set
 
     /** Number of exposures that completes the sequence (2–9). */
     @Volatile var target: Int = target.coerceIn(2, 9)
@@ -41,6 +86,8 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
     var onChanged: ((count: Int, target: Int, ghost: Bitmap?) -> Unit)? = null
     /** the last frame is in and [review] is on: open the review screen */
     var onReady: (() -> Unit)? = null
+    /** Fired alongside [onChanged] with count/target/elapsed/ETA for progress UI. */
+    var onProgress: ((StackProgress) -> Unit)? = null
 
     private val app = ctx.applicationContext
     private val dir = File(app.cacheDir, "multiexp").apply { mkdirs() }
@@ -54,6 +101,11 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile var closed = false
         private set
+    /** True after [cancel]: no further frames are accepted and nothing is saved. */
+    @Volatile var cancelled = false
+        private set
+    @Volatile private var firstFrameAtMs = 0L
+    @Volatile private var lastFrameAtMs = 0L
 
     /** Frames held. Not synchronized: the UI reads it while a blend may hold the lock for seconds. */
     @Volatile var count: Int = 0
@@ -65,6 +117,10 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
     class Result(val uri: Uri?, val error: String?)
 
     companion object {
+        /** [base] params switched to a stacking accumulation mode. */
+        fun paramsFor(mode: StackMode, base: MeParams = MeParams()): MeParams =
+            base.copy(mode = mode.blendMode)
+
         fun clearCache(ctx: Context) {
             File(ctx.cacheDir, "multiexp").listFiles()?.forEach { it.delete() }
         }
@@ -93,6 +149,7 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
      */
     @Synchronized
     fun addFrame(bytes: ByteArray, meta: PhotoProcessor.Meta, spec: CameraGLView.CaptureSpec): Result {
+        if (cancelled) return Result(null, "Stacking was cancelled")
         if (closed) return Result(null, "Multiple exposure was closed")
         // a full sequence (in review, or whose blend failed) never grows silently
         if (files.size >= target) return Result(null, "All exposures are in: review and save, or undo one")
@@ -116,6 +173,9 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
         f.writeBytes(aligned)
         files.add(f)
         count = files.size
+        val now = System.currentTimeMillis()
+        if (firstFrameAtMs == 0L) firstFrameAtMs = now
+        lastFrameAtMs = now
         lastSpec = spec
         if (files.size >= target) {
             if (!review) return composeAndSave()
@@ -127,18 +187,32 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
         return Result(null, null)
     }
 
+    private fun adoptParams(p: MeParams) {
+        params = p
+        stackMode = StackMode.fromBlendMode(p.mode)
+    }
+
+    /** Switch accumulation (motion blur / light trails) without touching other settings. */
+    fun setStackMode(mode: StackMode) = run {
+        synchronized(this) {
+            if (closed || cancelled) return@synchronized
+            adoptParams(params.copy(mode = mode.blendMode))
+            notifyChanged()
+        }
+    }
+
     /** New blend settings and frame count; the count never drops below the frames already shot. */
     fun configure(newParams: MeParams, newTarget: Int) = run {
         synchronized(this) {
             if (closed) return@synchronized
-            params = newParams
+            adoptParams(newParams)
             target = newTarget.coerceIn(maxOf(2, files.size), 9)
             notifyChanged()
         }
     }
 
     /** Settings only (review screen): no ghost rebuild, the review renders its own preview. */
-    fun setParams(p: MeParams) { params = p }
+    fun setParams(p: MeParams) { adoptParams(p) }
 
     /** Removes the last frame (the "oops" button). */
     fun undo(done: () -> Unit) = run {
@@ -164,8 +238,9 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
     /** Blends and saves what has been shot (at least two frames) with [p]. */
     fun finishNow(p: MeParams = params, done: (Result) -> Unit) = run {
         val r = synchronized(this) {
-            params = p
-            if (closed) Result(null, "Multiple exposure was closed")
+            adoptParams(p)
+            if (cancelled) Result(null, "Stacking was cancelled")
+            else if (closed) Result(null, "Multiple exposure was closed")
             else if (files.size < 2) Result(null, "Take at least two exposures first")
             else composeAndSave()
         }
@@ -177,12 +252,55 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
         synchronized(this) { close() }
     }
 
+    /**
+     * Cancels the sequence immediately: the flag is set synchronously (so a
+     * frame or a save already in flight is refused), then the held frames are
+     * dropped on the worker. Source frames already saved to Originals stay.
+     */
+    fun cancel(done: () -> Unit = {}) {
+        cancelled = true
+        run {
+            synchronized(this) { close() }
+            done()
+        }
+    }
+
+    /** Milliseconds since the first frame, 0 before it. */
+    val elapsedMs: Long
+        get() = if (firstFrameAtMs == 0L) 0L else {
+            val end = if (closed || count >= target) lastFrameAtMs
+                      else maxOf(lastFrameAtMs, System.currentTimeMillis())
+            (end - firstFrameAtMs).coerceAtLeast(0L)
+        }
+
+    /** Current progress snapshot (also pushed via [onProgress] on every change). */
+    fun progress(): StackProgress {
+        val eta: Long? = when {
+            count >= target -> 0L
+            plannedDurationMs > 0L -> (plannedDurationMs - elapsedMs).coerceAtLeast(0L)
+            count >= 2 && lastFrameAtMs > firstFrameAtMs -> {
+                val perFrame = (lastFrameAtMs - firstFrameAtMs) / (count - 1)
+                perFrame * (target - count)
+            }
+            else -> null
+        }
+        return StackProgress(
+            count = count,
+            target = target,
+            fraction = if (target > 0) (count.toFloat() / target).coerceIn(0f, 1f) else 0f,
+            elapsedMs = elapsedMs,
+            etaMs = eta,
+            stackMode = stackMode,
+        )
+    }
+
     private fun close() {
         closed = true
         for (f in files) f.delete()
         files.clear()
         count = 0
         onChanged?.invoke(0, target, null)
+        onProgress?.invoke(progress())
         worker.shutdown()
     }
 
@@ -197,9 +315,12 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
             val lut = spec.lutSource?.let { LutTable.load(app, it) }
             val bmp = PhotoProcessor.render(frames[0], rot0, spec.aspectLong, spec.aspectShort, lut, spec.fx,
                 extra = extra, me = p)
-            val meta = meta0.copy(look = "${spec.lookName} · MULTIPLE EXPOSURE ×${frames.size} ${p.mode.label}")
+            if (cancelled) { bmp.recycle(); close(); return Result(null, "Stacking was cancelled") }
+            val kind = stackMode?.label ?: "MULTIPLE EXPOSURE"
+            val meta = meta0.copy(look = "${spec.lookName} · $kind ×${frames.size} ${p.mode.label}")
             val uri = PhotoProcessor.saveJpeg(app, bmp, meta, PhotoProcessor.newBaseName() + "_ME", cameraJpeg = frames[0])
             bmp.recycle()
+            onProgress?.invoke(progress()) // 100% before close() resets the count
             close()
             if (uri == null) Result(null, "Could not save the photo") else Result(uri, null)
         } catch (e: OutOfMemoryError) {
@@ -327,5 +448,6 @@ class MultiExposure(ctx: Context, params: MeParams, target: Int, val review: Boo
     private fun notifyChanged() {
         val g = try { ghost() } catch (e: Throwable) { e.printStackTrace(); null }
         onChanged?.invoke(files.size, target, g)
+        onProgress?.invoke(progress())
     }
 }

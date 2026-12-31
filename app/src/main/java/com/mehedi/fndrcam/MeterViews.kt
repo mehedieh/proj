@@ -12,7 +12,13 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** Live luma histogram drawn as a dot matrix; the right column turns red when highlights clip. */
+/**
+ * Live histogram. Luma-only via [setData] (dot matrix, or a smooth curve when
+ * [line] is on; the edge column/dot turns red when highlights/shadows clip),
+ * or full RGB via [setRgbData]: red/green/blue channel fills + polylines with
+ * the luma curve on top, all normalised to one common peak so channel heights
+ * stay comparable. Calling [setData] again returns to luma-only.
+ */
 class HistogramView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : View(context, attrs) {
@@ -21,34 +27,85 @@ class HistogramView @JvmOverloads constructor(
     private val cols = 32
     private val rows = 9
     private val levels = FloatArray(cols)
+    private val rLevels = FloatArray(cols)
+    private val gLevels = FloatArray(cols)
+    private val bLevels = FloatArray(cols)
     private var clipHi = false
     private var clipLo = false
+
+    /** True while RGB channel data is being shown (set by [setRgbData]). */
+    var rgbMode = false
+        private set
 
     private val lit = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(220, 237, 234, 228) }
     private val ghost = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(30, 255, 255, 255) }
     private val red = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#C94F42") }
 
+    /** Luma-only histogram (existing API). [bins] may be any length (e.g. 64 or 256). */
     fun setData(bins: IntArray) {
         if (bins.isEmpty()) return
-        val per = max(1, bins.size / cols)
-        var total = 0
+        rgbMode = false
+        val tmp = bucketize(bins)
+        val peak = max(1f, tmp.maxOrNull() ?: 1f)
+        easeInto(tmp, peak, levels)
+        var total = 0L
         for (v in bins) total += v
-        if (total <= 0) return
-        var peak = 1f
+        if (total > 0) {
+            clipHi = bins[bins.size - 1] > total * 0.02f
+            clipLo = bins[0] > total * 0.04f
+        }
+        invalidate()
+    }
+
+    /**
+     * RGB histogram: one bin array per channel (any common length, e.g. 64 or
+     * 256). Renders the three channels plus a luma curve derived per bin as
+     * the Rec.601-weighted channel sum. Clip dots light when any channel
+     * piles up at either end.
+     */
+    fun setRgbData(r: IntArray, g: IntArray, b: IntArray) {
+        if (r.isEmpty() || g.isEmpty() || b.isEmpty()) return
+        rgbMode = true
+        val rt = bucketize(r); val gt = bucketize(g); val bt = bucketize(b)
+        // one common peak: a weak channel must look weak, not full-height
+        val peak = max(1f, max(rt.maxOrNull() ?: 1f, max(gt.maxOrNull() ?: 1f, bt.maxOrNull() ?: 1f)))
+        easeInto(rt, peak, rLevels)
+        easeInto(gt, peak, gLevels)
+        easeInto(bt, peak, bLevels)
+        val n = minOf(r.size, g.size, b.size)
+        val luma = IntArray(n) { i -> (r[i] * 77 + g[i] * 150 + b[i] * 29) shr 8 }
+        easeInto(bucketize(luma), peak, levels)
+        var total = 0L
+        for (i in 0 until n) total += maxOf(r[i], g[i], b[i])
+        if (total > 0) {
+            clipHi = maxOf(r[r.size - 1], g[g.size - 1], b[b.size - 1]) > total * 0.02f
+            clipLo = maxOf(r[0], g[0], b[0]) > total * 0.04f
+        }
+        invalidate()
+    }
+
+    /** Back to luma-only rendering, keeping the last luma levels. */
+    fun clearRgb() {
+        if (rgbMode) { rgbMode = false; invalidate() }
+    }
+
+    /** Bins folded into [cols] columns, sqrt-scaled (as the dot matrix always was). */
+    private fun bucketize(bins: IntArray): FloatArray {
+        val per = max(1, bins.size / cols)
         val tmp = FloatArray(cols)
         for (c in 0 until cols) {
             var s = 0
             for (k in 0 until per) s += bins.getOrElse(c * per + k) { 0 }
             tmp[c] = sqrt(s.toFloat())
-            if (tmp[c] > peak) peak = tmp[c]
         }
+        return tmp
+    }
+
+    private fun easeInto(tmp: FloatArray, peak: Float, into: FloatArray) {
         for (c in 0 until cols) {
             // ease towards the new value so the bars glide instead of flicker
-            levels[c] = levels[c] * 0.4f + (tmp[c] / peak) * 0.6f
+            into[c] = into[c] * 0.4f + (tmp[c] / peak) * 0.6f
         }
-        clipHi = bins[bins.size - 1] > total * 0.02f
-        clipLo = bins[0] > total * 0.04f
-        invalidate()
     }
 
     /** Draw as a smooth tinted curve (deck style) instead of the dot matrix. */
@@ -58,11 +115,13 @@ class HistogramView @JvmOverloads constructor(
     private val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 1.4f * density; strokeJoin = Paint.Join.ROUND; color = Color.argb(215, 237, 234, 228)
     }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 237, 234, 228); strokeWidth = 1f * density }
     private var shaderW = 0
 
     override fun onDraw(canvas: Canvas) {
-        if (line) { drawLine(canvas); return }
+        // RGB channels need curves/fills; the dot matrix stays luma-only.
+        if (line || rgbMode) { drawLine(canvas); return }
         val pitchX = width.toFloat() / cols
         val pitchY = height.toFloat() / rows
         val r = minOf(pitchX, pitchY) * 0.34f
@@ -78,21 +137,42 @@ class HistogramView @JvmOverloads constructor(
         }
     }
 
+    private fun traceCurve(lv: FloatArray, w: Float, base: Float, top: Float) {
+        curve.reset()
+        for (c in 0 until cols) {
+            val x = c / (cols - 1f) * w
+            val y = base - lv[c].coerceIn(0f, 1f) * (base - top)
+            if (c == 0) curve.moveTo(x, y) else {
+                val px = (c - 1) / (cols - 1f) * w
+                val py = base - lv[c - 1].coerceIn(0f, 1f) * (base - top)
+                curve.cubicTo((px + x) / 2f, py, (px + x) / 2f, y, x, y)
+            }
+        }
+    }
+
+    private fun drawChannel(canvas: Canvas, lv: FloatArray, w: Float, base: Float, top: Float, argb: Int) {
+        traceCurve(lv, w, base, top)
+        // translucent fill under the curve, then the polyline itself
+        curve.lineTo(w, base); curve.lineTo(0f, base); curve.close()
+        fillPaint.color = Color.argb(56, Color.red(argb), Color.green(argb), Color.blue(argb))
+        canvas.drawPath(curve, fillPaint)
+        traceCurve(lv, w, base, top)
+        curvePaint.color = Color.argb(215, Color.red(argb), Color.green(argb), Color.blue(argb))
+        canvas.drawPath(curve, curvePaint)
+    }
+
     private fun drawLine(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         curvePaint.shader = null // quiet warm-white line, no rainbow gradient
         val base = h - 2f * density
         val top = 3f * density
-        curve.reset()
-        for (c in 0 until cols) {
-            val x = c / (cols - 1f) * w
-            val y = base - levels[c] * (base - top)
-            if (c == 0) curve.moveTo(x, y) else {
-                val px = (c - 1) / (cols - 1f) * w
-                val py = base - levels[c - 1] * (base - top)
-                curve.cubicTo((px + x) / 2f, py, (px + x) / 2f, y, x, y)
-            }
+        if (rgbMode) {
+            drawChannel(canvas, rLevels, w, base, top, Color.rgb(232, 84, 72))
+            drawChannel(canvas, gLevels, w, base, top, Color.rgb(92, 199, 110))
+            drawChannel(canvas, bLevels, w, base, top, Color.rgb(84, 132, 235))
         }
+        traceCurve(levels, w, base, top)
+        curvePaint.color = Color.argb(215, 237, 234, 228)
         canvas.drawPath(curve, curvePaint)
         canvas.drawLine(0f, base, w, base, basePaint)
         if (clipHi) canvas.drawCircle(w - 2f * density, top, 2f * density, red)
@@ -114,7 +194,7 @@ class ExposureScaleView @JvmOverloads constructor(
 
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 255, 255, 255) }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 255, 255, 255); textSize = 8.5f * density
+        color = Color.argb(200, 255, 255, 255); textSize = 9f * density
         textAlign = Paint.Align.CENTER; typeface = AppFonts.regular(context)
     }
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E9CE8C") }

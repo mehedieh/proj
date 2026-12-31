@@ -221,6 +221,11 @@ class MainActivity : AppCompatActivity() {
     private var rawOn = false
     private var ultraHdrOn = false
     private var keepOriginal = true
+    /** Look picker: true = grade baked into saved photo; false = Preview Only (saved photo ungraded). */
+    private var bakedIn = true
+    private var favLooks: Set<String> = emptySet()
+    private var processingMode = ProcessingMode.NATURAL
+    private var dreLevel = DreLevel.OFF
 
     // multiple exposure
     private var meOn = false
@@ -291,8 +296,23 @@ class MainActivity : AppCompatActivity() {
     private val requestPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) b.cameraView.onResumeView()
-        else Toast.makeText(this, "Camera permission is required", Toast.LENGTH_LONG).show()
+        if (granted) b.cameraView.onResumeView() else showPermissionDialog()
+    }
+
+    private fun showPermissionDialog() {
+        val permanent = !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Camera permission needed")
+            .setMessage("CKMRA needs the camera to show the viewfinder and take photos. " +
+                "Nothing is recorded or sent anywhere; photos stay on this device.")
+            .setPositiveButton(if (permanent) "Open settings" else "Allow camera") { _, _ ->
+                if (permanent) startActivity(Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)))
+                else requestPermission.launch(Manifest.permission.CAMERA)
+            }
+            .setNegativeButton("Not now", null)
+            .show()
     }
 
     private val pickCube = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -327,6 +347,7 @@ class MainActivity : AppCompatActivity() {
         b.cameraView.onCameraError = { msg -> runOnUiThread { toast(msg) } }
         b.cameraView.onMeter = { m -> runOnUiThread { onMeter(m) } }
         b.cameraView.onHistogram = { h, off -> runOnUiThread { onHistogram(h, off) } }
+        b.cameraView.onRgbHistogram = { r, g, bch -> runOnUiThread { if (histOn) b.histogram.setRgbData(r, g, bch) } }
         b.cameraView.onThumb = { bmp -> onThumb(bmp) }
         b.cameraView.onMonitors = { wave, hi, lo -> runOnUiThread {
             waveformLevels = wave.toList()
@@ -594,6 +615,8 @@ class MainActivity : AppCompatActivity() {
                 onPlate = { plateId = plateStore.cycle().id; toast("Action Plate: " + plateId.name.lowercase(Locale.US).replaceFirstChar { it.uppercase() }); syncCompose() },
                 onModeCode = { code -> setModeCode(CameraMode.fromCode(code)) },
                 onProfile = { showProfiles() },
+                onActivateProfile = { id -> profileStore.get(id)?.let { applyProfile(it) } },
+                onNewProfile = { saveCurrentProfileDialog() },
                 onExposurePriority = { setExposurePriority(it) },
                 onFocusToggle = { toggleFocusMode() },
                 onPhotoFormat = {
@@ -601,7 +624,92 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putString("photoFormat", photoFormat).apply()
                     toast("Graded photos save as " + photoFormat)
                     syncCompose()
-                }
+                },
+                onSpecParam = { param ->
+                    if (slot == Slot.DIAL && selectedSpecParam() == param) showSlot(Slot.EXPOSURE)
+                    else openDial(when (param) {
+                        SpecParam.ISO -> Dial.ISO; SpecParam.SHUTTER -> Dial.SS
+                        SpecParam.EV -> Dial.EV; SpecParam.FOCUS -> Dial.FOCUS
+                        SpecParam.WB -> Dial.WB
+                    })
+                    syncCompose()
+                },
+                onParamDisabled = { param ->
+                    toast(paramReasons()[param] ?: (param.label + " isn't supported on this camera"))
+                },
+                onLevel = {
+                    levelOn = !levelOn; b.overlay.levelOn = levelOn && !cleanUi
+                    prefs.edit().putBoolean("levelOn", levelOn).apply()
+                    toast("Level " + if (levelOn) "on" else "off"); syncCompose()
+                },
+                onBakedChange = { baked ->
+                    bakedIn = baked
+                    prefs.edit().putBoolean("bakedIn", baked).apply()
+                    toast(if (baked) "Baked In: the look is saved into the photo"
+                          else "Preview Only: saved photo stays ungraded")
+                    syncCompose()
+                },
+                onIntensity = { pct ->
+                    setFx(fx.copy(intensity = pct / 100f)); syncCompose()
+                },
+                onToggleFav = { id ->
+                    favLooks = if (id in favLooks) favLooks - id else favLooks + id
+                    prefs.edit().putStringSet("favLooks", favLooks).apply(); syncCompose()
+                },
+                onImportLook = { pickCube.launch(arrayOf("*/*")) },
+                onUtilitiesFlash = { setting ->
+                    if (caps?.flashAvailable != true) toast("No flash on this camera")
+                    else setFlashMode(when (setting) {
+                        FlashSetting.OFF -> 0; FlashSetting.AUTO -> 1
+                        FlashSetting.ON -> 2; FlashSetting.TORCH -> 3
+                    })
+                    syncCompose()
+                },
+                onUtilitiesTimer = { setting ->
+                    timerIdx = timers.indexOf(setting.seconds).coerceAtLeast(0)
+                    savePrefs(); updateChips(); syncCompose()
+                },
+                onUtilitiesProcessing = { mode ->
+                    when (mode) {
+                        ProcessingMode.RAW -> if (caps?.rawAvailable == true) {
+                            if (!rawOn) toggleRaw(); processingMode = mode
+                        } else toast("RAW isn't supported on this camera")
+                        ProcessingMode.NATURAL, ProcessingMode.STANDARD -> {
+                            if (rawOn) toggleRaw(); processingMode = mode
+                            // Natural = look colour only, no added film effects;
+                            // Standard = the look's own default effects.
+                            val look = currentLook()
+                            if (look != null) setFx(
+                                if (mode == ProcessingMode.NATURAL)
+                                    FxParams(intensity = fx.intensity, border = fx.border)
+                                else fxFor(look).copy(intensity = fx.intensity))
+                            toast(if (mode == ProcessingMode.NATURAL)
+                                "Natural: minimal processing" else "Standard processing")
+                        }
+                    }
+                    prefs.edit().putString("processingMode", processingMode.name).apply()
+                    syncCompose()
+                },
+                onUtilitiesDre = { level ->
+                    // DRE maps to the real Ultra HDR gain-map pipeline:
+                    // Off disables it, Light/Medium/Strong enable it where supported.
+                    val c = caps
+                    if (level != DreLevel.OFF && c?.ultraHdrAvailable != true) {
+                        toast(if (!UltraHdr.platformSupports())
+                            "Dynamic range enhancer needs Android 14 or newer"
+                            else "Dynamic range enhancer isn't supported on this camera")
+                    } else {
+                        dreLevel = level
+                        ultraHdrOn = level != DreLevel.OFF
+                        prefs.edit().putString("dreLevel", level.name)
+                            .putBoolean("ultraHdr", ultraHdrOn).apply()
+                        b.cameraView.setUltraHdr(ultraHdrOn)
+                        if (c != null) caps = c.copy(ultraHdrOn = ultraHdrOn)
+                        toast("Dynamic range enhancer: " + level.name.lowercase(Locale.US))
+                    }
+                    syncCompose()
+                },
+                onUtilitiesDisabled = { reason -> toast(reason) }
             ))
         }
         composeReady = true
@@ -657,6 +765,73 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun selectedSpecParam(): SpecParam? = if (slot != Slot.DIAL) null else when (dialKind) {
+        Dial.ISO -> SpecParam.ISO; Dial.SS -> SpecParam.SHUTTER; Dial.EV -> SpecParam.EV
+        Dial.FOCUS -> SpecParam.FOCUS; Dial.WB -> SpecParam.WB
+    }
+
+    private fun paramEnabled(): Map<SpecParam, Boolean> = mapOf(
+        SpecParam.ISO to (caps?.manualSupported == true && isoList.isNotEmpty()),
+        SpecParam.SHUTTER to (caps?.manualSupported == true && ssList.isNotEmpty()),
+        SpecParam.EV to ((caps?.evMax ?: 0) > (caps?.evMin ?: 0) && !fullManual()),
+        SpecParam.FOCUS to (caps?.focusManual == true),
+        SpecParam.WB to (caps?.wbManual != false)
+    )
+
+    private fun paramReasons(): Map<SpecParam, String> = mapOf(
+        SpecParam.ISO to "Manual ISO isn't supported on this camera; ISO stays automatic",
+        SpecParam.SHUTTER to "Manual shutter isn't supported on this camera; shutter stays automatic",
+        SpecParam.EV to if (fullManual()) "EV is fixed in full manual; change ISO or shutter"
+            else "Exposure compensation isn't supported on this camera",
+        SpecParam.FOCUS to "Manual focus isn't supported on this lens; autofocus stays on",
+        SpecParam.WB to "Manual white balance isn't supported on this camera"
+    )
+
+    private fun batteryLabel(): String = try {
+        val intent = registerReceiver(null,
+            android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+        if (level >= 0 && scale > 0) "${level * 100 / scale}%" else ""
+    } catch (e: Exception) { "" }
+
+    private fun lookCards(): List<LookCard> = looks.map { look ->
+        val base = androidx.compose.ui.graphics.Color(look.color)
+        LookCard(
+            id = look.id, name = look.name,
+            code = look.short.uppercase(Locale.US).take(6),
+            favourite = look.id in favLooks,
+            category = if (look.custom) "USER" else "EXAMPLES",
+            dots = listOf(base, base.copy(alpha = 0.75f), base.copy(alpha = 0.5f),
+                androidx.compose.ui.graphics.Color(0xFF8D979B))
+        )
+    }
+
+    private fun utilitiesState(): UtilitiesState = UtilitiesState(
+        flash = when (flash) {
+            CameraGLView.Flash.OFF -> FlashSetting.OFF
+            CameraGLView.Flash.AUTO -> FlashSetting.AUTO
+            CameraGLView.Flash.ON -> FlashSetting.ON
+            else -> FlashSetting.TORCH
+        },
+        flashEnabled = caps?.flashAvailable == true,
+        flashDisabledReason = "No flash on this camera",
+        timer = when (timers[timerIdx]) {
+            3 -> TimerSetting.S3; 5 -> TimerSetting.S5; 10 -> TimerSetting.S10
+            else -> TimerSetting.OFF
+        },
+        gridLabel = OverlayView.GRID_NAMES[gridMode],
+        gridOn = gridMode != OverlayView.GRID_OFF,
+        levelLabel = if (levelOn) "ON" else "OFF", levelOn = levelOn,
+        exposureLabel = if (clipOn) "CLIP" else "OFF", exposureOn = clipOn,
+        focusLabel = if (focusAuto) "AF" else "MF", focusOn = !focusAuto,
+        monitorsLabel = if (histOn) "ON" else "OFF", monitorsOn = histOn,
+        processing = if (rawOn) ProcessingMode.RAW else processingMode,
+        processingEnabled = true,
+        dre = dreLevel, dreEnabled = caps?.ultraHdrAvailable == true,
+        dreDisabledReason = "Dynamic range enhancer isn't supported on this camera"
+    )
+
     private fun syncCompose() {
         if (!composeReady) return
         composeVm.update(CameraUiState(
@@ -696,7 +871,15 @@ class MainActivity : AppCompatActivity() {
             photoFormat = if (photoFormat == "JPEG") "JPG" else photoFormat,
             recording = recording,
             recLabel = videoEngine?.let { VideoStorage.formatElapsedMs(it.elapsedMs()) } ?: "",
-            audioDb = audioDb, waveform = waveformLevels, clipLabel = clipLabel
+            audioDb = audioDb, waveform = waveformLevels, clipLabel = clipLabel,
+            batteryLabel = batteryLabel(),
+            selectedParam = selectedSpecParam(),
+            paramEnabled = paramEnabled(), paramReasons = paramReasons(),
+            levelOn = levelOn, gridLabel = OverlayView.GRID_NAMES[gridMode],
+            flashLabel = flash.name, timerLabel = if (timers[timerIdx] == 0) "OFF" else "${timers[timerIdx]}s",
+            lookCards = lookCards(), bakedIn = bakedIn,
+            utilities = utilitiesState(),
+            profileCards = profileCards()
         ))
     }
 
@@ -787,7 +970,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun onHistogram(bins: IntArray, offsetEv: Float) {
         if (histOn) {
-            b.histogram.setData(bins)
+            // RGB channels arrive via onRgbHistogram and render in the same view
             val peak = (bins.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
             histogramLevels = (0 until 32).map { i ->
                 val from = i * bins.size / 32; val to = maxOf(from + 1, (i + 1) * bins.size / 32)
@@ -1275,7 +1458,7 @@ class MainActivity : AppCompatActivity() {
             val tv = TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams((48 * d).toInt(), (48 * d).toInt())
                 gravity = Gravity.CENTER
-                textSize = 12.5f
+                textSize = 12f
                 setLineSpacing(0f, 0.9f)
                 typeface = AppFonts.regular(context)
                 setTextColor(ink)
@@ -1306,7 +1489,7 @@ class MainActivity : AppCompatActivity() {
                 tv.setTextColor(if (abs(zoomCur - zoomStops[i]) > 0.05f) yellow else ink)
             } else {
                 tv.background = null
-                tv.textSize = 12.5f
+                tv.textSize = 12f
                 tv.typeface = AppFonts.regular(this)
                 tv.setTextColor(Color.argb(175, 237, 234, 228))
                 tv.text = zoomLabel("\n", plainStop(zoomStops[i]))
@@ -1375,6 +1558,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun capture() {
         if (capturingNow) return
+        if (lowStorage) {
+            toast("Storage almost full — free up space before shooting")
+            updateShotsLeft(); return
+        }
         capturingNow = true
         pendingSaves++
         setBusyUi()
@@ -1389,12 +1576,12 @@ class MainActivity : AppCompatActivity() {
         val look = currentLook()
         val (_, long, short) = aspects[aspectIdx]
         val spec = CameraGLView.CaptureSpec(
-            lookName = look?.name ?: "NONE",
-            lutSource = look?.source,
-            fx = fx,
+            lookName = if (bakedIn) look?.name ?: "NONE" else "NONE",
+            lutSource = if (bakedIn) look?.source else null,
+            fx = if (bakedIn) fx else FxParams(),
             aspectLong = long,
             aspectShort = short,
-            keepOriginal = keepOriginal,
+            keepOriginal = bakedIn && keepOriginal,
             multi = if (meOn) meSessionOrNew() else null,
             format = photoFormat
         )
@@ -1514,8 +1701,8 @@ class MainActivity : AppCompatActivity() {
         }
         val label = TextView(this).apply {
             text = "BORDER"
-            textSize = 10.5f
-            letterSpacing = 0.12f
+            textSize = 11f
+            letterSpacing = 0.08f
             typeface = AppFonts.regular(context)
             setTextColor(Color.argb(200, 255, 255, 255))
             layoutParams = LinearLayout.LayoutParams((92 * d).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -1529,8 +1716,8 @@ class MainActivity : AppCompatActivity() {
         for ((i, name) in Borders.NAMES.withIndex()) {
             val t = TextView(this).apply {
                 text = name
-                textSize = 10.5f
-                letterSpacing = 0.1f
+                textSize = 11f
+                letterSpacing = 0.08f
                 typeface = AppFonts.medium(context)
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams((64 * d).toInt(), (28 * d).toInt())
@@ -1832,7 +2019,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             textSize = 17f
             typeface = AppFonts.semiBold(context)
-            letterSpacing = 0.2f
+            letterSpacing = 0.1f
             setPadding((4 * d).toInt(), 0, 0, (12 * d).toInt())
         }
         list.addView(title)
@@ -1851,12 +2038,12 @@ class MainActivity : AppCompatActivity() {
             }
             val l = TextView(this).apply {
                 text = label; setTextColor(Color.WHITE); textSize = 13f
-                typeface = AppFonts.semiBold(context); letterSpacing = 0.04f
+                typeface = AppFonts.semiBold(context); letterSpacing = 0f; includeFontPadding = false
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val v = TextView(this).apply {
-                text = value(); setTextColor(Color.argb(255, 200, 200, 200)); textSize = 12.5f
-                typeface = AppFonts.semiBold(context); letterSpacing = 0.08f
+                text = value(); setTextColor(Color.argb(255, 200, 200, 200)); textSize = 12f
+                typeface = AppFonts.medium(context); letterSpacing = -0.01f; includeFontPadding = false; fontFeatureSettings = "tnum"
             }
             r.addView(l); r.addView(v)
             r.setOnClickListener {
@@ -1882,7 +2069,7 @@ class MainActivity : AppCompatActivity() {
             }
             val l = TextView(this).apply {
                 text = label; setTextColor(Color.WHITE); textSize = 13f
-                typeface = AppFonts.semiBold(context); letterSpacing = 0.04f
+                typeface = AppFonts.semiBold(context); letterSpacing = 0f; includeFontPadding = false
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val sw = MatteSwitch(this).apply {
@@ -2026,6 +2213,12 @@ class MainActivity : AppCompatActivity() {
         }
         b.cameraView.noiseMode = prefs.getInt("noiseMode", 0).coerceIn(0, 3)
         keepOriginal = prefs.getBoolean("keepOriginal", true)
+        bakedIn = prefs.getBoolean("bakedIn", true)
+        favLooks = prefs.getStringSet("favLooks", emptySet()) ?: emptySet()
+        processingMode = ProcessingMode.entries.firstOrNull {
+            it.name == prefs.getString("processingMode", "NATURAL") } ?: ProcessingMode.NATURAL
+        dreLevel = DreLevel.entries.firstOrNull {
+            it.name == prefs.getString("dreLevel", "OFF") } ?: DreLevel.OFF
         meOn = prefs.getBoolean("meOn", false)
         meParams = MeParams(
             mode = BlendMode.values().getOrNull(prefs.getInt("meMode", BlendMode.BRIGHT.ordinal)) ?: BlendMode.BRIGHT,
@@ -2257,7 +2450,17 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putString("photoFormat", photoFormat).putInt("videoFps", videoFps)
             .putString("videoRes", videoResLabel).putString("videoCodec", videoCodec.name).apply()
         updateExposureKeys(); updateChips(); savePrefs()
-        if (announce) toast("Profile: " + p.name)
+        if (announce) {
+            val skipped = mutableListOf<String>()
+            if (p.format.includesRaw && caps?.rawAvailable != true) skipped += "RAW"
+            if ((p.iso != null || p.shutterNs != null) && caps?.manualSupported != true)
+                skipped += "manual ISO/shutter"
+            if (p.focusMode == FocusMode.MANUAL && caps?.focusManual != true)
+                skipped += "manual focus"
+            if (p.lookId != null && looks.none { it.id == p.lookId }) skipped += "look"
+            toast("Profile: " + p.name +
+                if (skipped.isEmpty()) "" else " (not supported here: " + skipped.joinToString(", ") + ")")
+        }
         syncCompose()
     }
 
@@ -2284,6 +2487,45 @@ class MainActivity : AppCompatActivity() {
         videoFps = videoFps, videoResolutionLabel = videoResLabel,
         videoCodec = videoCodec, plateId = plateId
     )
+
+    /** Light-sheet profile cards from the real store (v23). */
+    private fun profileCards(): List<ProfileCard> {
+        val activeId = profileStore.active()?.id
+        return profileStore.list().map { p ->
+            val lookLabel = looks.firstOrNull { it.id == p.lookId }?.short?.uppercase(Locale.US)
+                ?: (p.lookId ?: "NTRL").uppercase(Locale.US)
+            ProfileCard(
+                id = p.id, name = p.name, modeCode = p.mode.code,
+                slot = p.mode.ordinal + 1, active = p.id == activeId,
+                specLine = listOf(lookLabel, p.format.label,
+                    p.resolutionLabel.ifBlank { "12 MP" }, p.aspect)
+                    .joinToString("  ·  "),
+                lookLabel = lookLabel,
+                wbLabel = when (p.wbMode) {
+                    WbMode.AUTO -> "AWB"
+                    WbMode.KELVIN -> "${p.kelvin ?: 5600}K"
+                    else -> p.wbMode.label
+                },
+                evLabel = "A " + String.format(Locale.US, "%+.1f EV", p.ev)
+                    .replace("+0.0", "0.0"),
+                lensLabel = p.focalMm?.let { "${it.toInt()}mm" }
+                    ?: p.lensLabel.ifBlank { "24mm" },
+                fileLabel = "Library"
+            )
+        }
+    }
+
+    private fun saveCurrentProfileDialog() {
+        val profiles = profileStore.list()
+        val input = android.widget.EditText(this).apply { hint = "Profile name" }
+        AlertDialog.Builder(this).setTitle("Save profile").setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().ifBlank { "Profile " + (profiles.size + 1) }
+                val saved = profileStore.create(currentAsProfile(name))
+                applyProfile(saved)
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
 
     private fun showProfiles() {
         val profiles = profileStore.list()
@@ -2553,7 +2795,7 @@ class MainActivity : AppCompatActivity() {
         fun text(t: String, size: Float, alpha: Int, bold: Boolean = false) = TextView(this).apply {
             text = t; textSize = size; setTextColor(Color.argb(alpha, 255, 255, 255))
             typeface = if (bold) AppFonts.medium(context) else AppFonts.regular(context)
-            letterSpacing = if (bold) 0.2f else 0.04f
+            letterSpacing = if (bold) 0.1f else 0f
             setPadding((4 * d).toInt(), 0, (4 * d).toInt(), (10 * d).toInt())
         }
         list.addView(text("MULTIPLE EXPOSURE", 15f, 255, bold = true))
@@ -2580,13 +2822,13 @@ class MainActivity : AppCompatActivity() {
                 isClickable = true; isFocusable = true
             }
             val l = TextView(this).apply {
-                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 11.5f
-                typeface = AppFonts.light(context); letterSpacing = 0.08f
+                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 12f
+                typeface = AppFonts.regular(context); letterSpacing = 0.04f; includeFontPadding = false
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val v = TextView(this).apply {
                 text = value(); setTextColor(yellow); textSize = 12f
-                typeface = AppFonts.medium(context); letterSpacing = 0.08f
+                typeface = AppFonts.medium(context); letterSpacing = -0.01f; includeFontPadding = false; fontFeatureSettings = "tnum"
             }
             r.addView(l); r.addView(v)
             refresh.add { v.text = value() }
@@ -2607,8 +2849,8 @@ class MainActivity : AppCompatActivity() {
                     .apply { bottomMargin = (10 * d).toInt() }
             }
             val l = TextView(this).apply {
-                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 11.5f
-                typeface = AppFonts.light(context); letterSpacing = 0.08f
+                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 12f
+                typeface = AppFonts.regular(context); letterSpacing = 0.04f; includeFontPadding = false
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val sw = MatteSwitch(this).apply {

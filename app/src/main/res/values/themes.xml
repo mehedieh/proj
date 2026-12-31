@@ -4,10 +4,10 @@
          Generic Material surfaces (dialogs, snackbars, progress, seek bars, inputs)
          inherit these so nothing falls back to a coloured or translucent default. -->
     <style name="Theme.FndrCam" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="android:statusBarColor">#050505</item>
-        <item name="android:navigationBarColor">#050505</item>
+        <item name="android:statusBarColor">#171717</item>
+        <item name="android:navigationBarColor">#171717</item>
         <item name="android:windowBackground">@drawable/ground_bg</item>
-        <item name="android:colorBackground">#050505</item>
+        <item name="android:colorBackground">#171717</item>
         <item name="colorPrimary">#FFFFFF</item>
         <item name="colorOnPrimary">#0A0A0A</item>
         <item name="colorPrimaryContainer">#1E1E1E</item>
@@ -46,7 +46,7 @@
 
     <style name="Theme.FndrCam.Dialog" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">@drawable/card_bg</item>
-        <item name="android:background">#141414</item>
+        <item name="android:background">#1A1A1A</item>
         <item name="colorSurface">#171717</item>
         <item name="colorOnSurface">#F2F2F2</item>
         <item name="colorPrimary">#FFFFFF</item>

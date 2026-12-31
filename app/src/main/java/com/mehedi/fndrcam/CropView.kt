@@ -24,6 +24,15 @@ class CropView @JvmOverloads constructor(
 
     private var aspect = 0f           // 0 = free, else w/h
 
+    companion object {
+        const val ASPECT_FREE = 0f
+        const val ASPECT_1_1 = 1f
+        const val ASPECT_4_5 = 4f / 5f
+        const val ASPECT_4_3 = 4f / 3f
+        const val ASPECT_3_2 = 3f / 2f
+        const val ASPECT_16_9 = 16f / 9f
+    }
+
     private val dim = Paint().apply { color = Color.parseColor("#AA000000") }
     private val border = Paint().apply {
         color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = dp(2f); isAntiAlias = true

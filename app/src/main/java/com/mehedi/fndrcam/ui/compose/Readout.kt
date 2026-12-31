@@ -26,7 +26,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import java.util.Locale
 import androidx.compose.ui.text.style.TextAlign
@@ -113,28 +112,29 @@ private fun ParamPill(
     ) {
         Box(Modifier.fillMaxSize()) {
             Column(
-                Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 6.dp),
+                Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     if (sublabel.isNotBlank()) "$label · $sublabel" else label,
-                    color = CamTokens.Muted, fontSize = 9.5.sp, lineHeight = 11.sp,
-                    fontWeight = FontWeight.Medium, letterSpacing = 1.4.sp, maxLines = 1
+                    color = CamTokens.Muted, style = CamType.Caption, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    value, color = CamTokens.Ink, fontSize = 23.sp, lineHeight = 26.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    style = TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR)
+                    value, color = CamTokens.Ink, style = CamType.ValueLarge,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(4.dp))
                 TickScale(Modifier.fillMaxWidth().height(8.dp))
                 Row(Modifier.fillMaxWidth()) {
-                    Text(minLabel, color = CamTokens.Faint, fontSize = 8.5.sp, lineHeight = 10.sp,
-                        maxLines = 1, style = TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR))
+                    Text(minLabel, color = CamTokens.Faint, maxLines = 1,
+                        style = CamType.Micro.copy(fontFeatureSettings = TABULAR))
                     Spacer(Modifier.weight(1f))
-                    Text(maxLabel, color = CamTokens.Faint, fontSize = 8.5.sp, lineHeight = 10.sp,
-                        maxLines = 1, style = TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR))
+                    Text(maxLabel, color = CamTokens.Faint, maxLines = 1,
+                        style = CamType.Micro.copy(fontFeatureSettings = TABULAR))
                 }
             }
         }
@@ -196,7 +196,7 @@ fun AutoTag(active: Boolean = true, modifier: Modifier = Modifier) {
             .matteGrain(lightAlpha = 0.020f, darkAlpha = 0.028f)
             .matteInnerEdge(shape, recessed = true)
             .border(1.dp, if (active) CamTokens.TagBorder else CamTokens.BorderSubtle, shape)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -208,8 +208,7 @@ fun AutoTag(active: Boolean = true, modifier: Modifier = Modifier) {
             Text(
                 "AUTO",
                 color = if (active) CamTokens.Ink else CamTokens.Faint,
-                fontSize = 9.sp, lineHeight = 11.sp,
-                fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, maxLines = 1
+                style = CamType.Micro, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1
             )
         }
     }
@@ -333,11 +332,13 @@ fun SliderPanel(
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(state.title.uppercase(), color = CamTokens.Muted, fontSize = 9.sp,
-                        fontWeight = FontWeight.Medium, letterSpacing = 1.6.sp, maxLines = 1)
-                    Text(state.valueLabel, color = CamTokens.Ink, fontSize = 24.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1,
-                        style = TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR))
+                    Text(state.title.uppercase(), color = CamTokens.Muted,
+                        style = CamType.Caption, maxLines = 1)
+                    Spacer(Modifier.height(2.dp))
+                    Text(state.valueLabel, color = CamTokens.Ink,
+                        style = CamType.ValueLarge.copy(fontSize = 24.sp, lineHeight = 28.sp),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 MatteChip("AUTO", onResetAuto, active = state.valueLabel.equals("AUTO", ignoreCase = true))
                 Spacer(Modifier.width(8.dp))
@@ -347,9 +348,11 @@ fun SliderPanel(
             TickPillSlider(state.fraction, state.enabled, onFraction)
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                Text(state.minLabel, color = CamTokens.Muted, fontSize = 9.sp, maxLines = 1, style = TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR))
+                Text(state.minLabel, color = CamTokens.Muted, maxLines = 1,
+                    style = CamType.Micro.copy(fontSize = 9.sp, fontFeatureSettings = TABULAR))
                 Spacer(Modifier.weight(1f))
-                Text(state.maxLabel, color = CamTokens.Muted, fontSize = 9.sp, maxLines = 1, style = TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR))
+                Text(state.maxLabel, color = CamTokens.Muted, maxLines = 1,
+                    style = CamType.Micro.copy(fontSize = 9.sp, fontFeatureSettings = TABULAR))
             }
         }
     }
@@ -369,22 +372,25 @@ fun WbPill(
         contentDescription = "White balance $kelvin, $tint"
     ) {
         Row(
-            Modifier.padding(horizontal = 10.dp),
+            Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(CamIcons.Wb, null, Modifier.size(16.dp), tint = CamTokens.Icon)
+            Icon(CamIcons.Wb, null, Modifier.size(18.dp), tint = CamTokens.Icon)
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("WB", color = CamTokens.Muted, fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Medium, letterSpacing = 1.2.sp)
+                    Text("WB", color = CamTokens.Muted, style = CamType.Micro,
+                        fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
                     if (auto) AutoTag(true)
                 }
                 Text(
                     if (auto) tint else kelvin,
-                    color = CamTokens.Ink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1
+                    color = CamTokens.Ink, style = CamType.ValueSmall, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
-                if (!auto) Text(tint, color = CamTokens.Muted, fontSize = 9.sp, maxLines = 1)
+                if (!auto) Text(tint, color = CamTokens.Muted,
+                    style = CamType.Secondary, fontSize = 10.sp, lineHeight = 12.sp,
+                    maxLines = 1)
             }
         }
     }
@@ -410,16 +416,19 @@ fun ExposureReadout(
 @Composable
 private fun ReadoutRow(label: String, value: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 20.dp)
+        Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(vertical = 2.dp)
             .semantics { contentDescription = "$label $value" }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = CamTokens.Faint, fontSize = 8.5.sp,
-            fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp, modifier = Modifier.width(23.dp))
-        Text(value, color = CamTokens.Ink, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+        Text(label, color = CamTokens.Faint, style = CamType.Micro,
+            fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1,
+            modifier = Modifier.width(28.dp))
+        Text(value, color = CamTokens.Ink,
+            style = CamType.ValueSmall.copy(fontSize = 12.sp, lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold),
             maxLines = 1, textAlign = TextAlign.End, modifier = Modifier.weight(1f),
-            style = TextStyle(fontFamily = CamFontFamily, fontFeatureSettings = TABULAR))
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
