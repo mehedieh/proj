@@ -110,12 +110,6 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
         BoxWithConstraints(modifier.fillMaxSize()) {
             // Fixed deck height on every plate/mode: preview frame never moves.
             val deckHeight = PreviewFrame.deckHeightDp(maxHeight.value).dp
-            if (expanded != null) {
-                // Outside-tap scrim below the controls column: taps on empty/preview areas
-                // collapse; only present while expanded so preview focus is untouched otherwise.
-                Box(Modifier.fillMaxSize()
-                    .pointerInput(Unit) { detectTapGestures { expanded = null } })
-            }
             Column(Modifier.fillMaxSize()) {
                 AnimatedVisibility(!state.clean, enter = fadeIn(), exit = fadeOut()) {
                     CameraTopBar(
@@ -198,20 +192,27 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                                     Text("FVL", color = CamTokens.Ink, fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
                                 }
-                                MatteIconButton(CamIcons.Clock,
-                                    if (state.timerSec > 0) "Timer ${state.timerSec} seconds"
-                                    else "Timer",
-                                    { expanded = "timer"; interact() },
+                                // Self-timer: stopwatch icon + label/state,
+                                // tap cycles OFF -> 3s -> 5s -> 10s.
+                                MatteIconButton(CamIcons.Timer,
+                                    if (state.timerSec > 0)
+                                        "Self timer ${state.timerSec} seconds, tap to change"
+                                    else "Self timer off, tap to set",
+                                    actions.onTimer,
                                     width = 52.dp, height = 52.dp,
-                                    active = state.timerSec > 0)
+                                    active = state.timerSec > 0,
+                                    label = if (state.timerSec > 0) "${state.timerSec}s"
+                                            else "TIMER")
                             }
                             RefShutter(state.capturing, state.recording, 80.dp,
                                 actions.onShutter,
-                                { expanded = "timer"; interact() },
+                                actions.onTimer,
                                 Modifier.align(Alignment.Center))
-                            MatteIconButton(CamIcons.Ring, "Switch camera", actions.onFlip,
+                            // Switch camera: camera + swap arrows + FLIP label.
+                            MatteIconButton(CamIcons.Flip, "Switch camera", actions.onFlip,
                                 modifier = Modifier.align(Alignment.CenterEnd),
-                                width = 52.dp, height = 52.dp, enabled = state.flipEnabled)
+                                width = 52.dp, height = 52.dp, enabled = state.flipEnabled,
+                                label = "FLIP")
                         }
                         Spacer(Modifier.height(10.dp))
                         // Gallery pill | PHOTO/VIDEO switch | M AUTO pill
@@ -271,28 +272,6 @@ fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modif
                         Text(String.format(java.util.Locale.US, "%.0f dB", state.audioDb),
                             color = CamTokens.Muted, fontSize = 11.sp)
                     }
-                }
-            }
-            // Timer wheel / E-WB-AUTO dial expand above the deck (long-press
-            // shutter opens timer; readout/MWB/A open the same parameters).
-            if (expanded != null && !state.clean) {
-                Row(Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 14.dp, bottom = deckHeight + 8.dp).zIndex(30f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Bottom) {
-                    TimerControl(state.timerSec, expanded == "timer",
-                        onToggleExpand = {
-                            expanded = if (expanded == "timer") null else "timer"; interact() },
-                        onSelect = { actions.onTimerSelect(it); interact() },
-                        onInteract = interact)
-                    ExposureDial(state.dialParam, state.dialValueLabel, state.dialAutoActive,
-                        expanded == "dial",
-                        onToggleExpand = {
-                            expanded = if (expanded == "dial") null else "dial"; interact() },
-                        onSelectParam = { actions.onDialParam(it); interact() },
-                        onStep = { actions.onDialStep(it); interact() },
-                        onAuto = { actions.onDialAuto(); interact() },
-                        onInteract = interact)
                 }
             }
             // Taller-plate content overlays ABOVE the fixed deck (matte panel),

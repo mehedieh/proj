@@ -124,7 +124,7 @@ fun MatteIconButton(
         Column(horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Icon(
-                icon, null, Modifier.size(if (label == null) 19.dp else 16.dp),
+                icon, null, Modifier.size(if (label == null) 19.dp else 17.dp),
                 tint = when {
                     primary -> CamTokens.AccentInk
                     active -> CamTokens.Ink
@@ -132,7 +132,7 @@ fun MatteIconButton(
                 }
             )
             if (label != null) Text(label, color = if (active) CamTokens.Ink else CamTokens.Muted,
-                fontSize = 6.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
+                fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
                 maxLines = 1)
         }
         if (active && !primary && label == null) {
