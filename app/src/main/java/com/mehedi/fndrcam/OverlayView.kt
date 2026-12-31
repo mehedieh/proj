@@ -50,7 +50,7 @@ class OverlayView @JvmOverloads constructor(
     private var focusLocked = false
     private var focusAnim: ValueAnimator? = null
 
-    private val accent = Color.parseColor("#B8F03C")
+    private val accent = Color.parseColor("#F2C94C")
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(80, 255, 255, 255); strokeWidth = dp(0.8f)
     }
@@ -64,7 +64,7 @@ class OverlayView @JvmOverloads constructor(
     private val jointPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val arcRect = RectF()
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
-    private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#050505") }
     private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(150, 255, 255, 255); strokeWidth = dp(1f); strokeCap = Paint.Cap.ROUND
     }
@@ -188,9 +188,8 @@ class OverlayView @JvmOverloads constructor(
 
         Borders.draw(canvas, frame.left, frame.top, frame.width(), frame.height(), border)
 
-        // square frame (no rounded mask) to match the matte deck design
-        val rad = 0f
-        if (rad <= 0f) return
+        // rounded frame corners, inset on the matte black deck like the reference design
+        val rad = dp(26f)
         corners.reset()
         corners.fillType = Path.FillType.EVEN_ODD
         corners.addRect(frame, Path.Direction.CW)

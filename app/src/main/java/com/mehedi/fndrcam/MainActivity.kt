@@ -53,7 +53,7 @@ class MainActivity : AppCompatActivity() {
     /** What the PRO ruler controls. EV and white balance have their own cards. */
     private enum class Pro(val label: String) { ZOOM("ZOOM"), SS("SHUTTER"), ISO("ISO"), FOCUS("FOCUS") }
 
-    private val yellow = Color.parseColor("#B8F03C")   // lime accent of the matte deck
+    private val yellow = Color.parseColor("#F2C94C")   // warm film-yellow accent of the matte deck
     private val green = Color.parseColor("#4ADE80")
     private val needleRed = Color.parseColor("#FF3B30")
     private val dim = Color.argb(140, 255, 255, 255)
@@ -898,11 +898,12 @@ class MainActivity : AppCompatActivity() {
                     marginStart = (2 * d).toInt(); marginEnd = (2 * d).toInt()
                 }
                 gravity = Gravity.CENTER
-                textSize = 15f
+                textSize = 14f
+                setLineSpacing(0f, 0.9f)
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                 setTextColor(Color.WHITE)
                 setShadowLayer(4f * d, 0f, 0f, Color.argb(140, 0, 0, 0))
-                text = plainStop(s)
+                text = plainStop(s) + "\n×"
                 contentDescription = "Zoom ${stopLabel(s)}"
                 setOnClickListener { v -> tickHaptic(v); animateZoomTo(s) }
             }
@@ -913,7 +914,7 @@ class MainActivity : AppCompatActivity() {
         positionFrameOverlays()
     }
 
-    /** The stop at or below the current zoom sits in a dark circle and shows the exact value. */
+    /** The stop at or below the current zoom sits in a dark capsule and shows the exact value. */
     private fun updateZoomRow() {
         var active = -1
         for (i in zoomStops.indices) if (zoomStops[i] <= zoomCur * 1.02f) active = i
@@ -922,12 +923,14 @@ class MainActivity : AppCompatActivity() {
             val tv = zoomStopViews[i]
             if (i == active) {
                 tv.background = getDrawable(R.drawable.zoom_sel)
-                tv.text = plainStop(zoomCur)
+                tv.text = plainStop(zoomCur) + "\n×"
+                tv.textSize = 16f
                 tv.setTextColor(if (abs(zoomCur - zoomStops[i]) > 0.05f) yellow else Color.WHITE)
             } else {
                 tv.background = null
-                tv.setTextColor(Color.WHITE)
-                tv.text = plainStop(zoomStops[i])
+                tv.textSize = 14f
+                tv.setTextColor(Color.argb(205, 255, 255, 255))
+                tv.text = plainStop(zoomStops[i]) + "\n×"
             }
         }
     }
@@ -1370,10 +1373,12 @@ class MainActivity : AppCompatActivity() {
         val f = b.overlay.frameRect()
         if (f.isEmpty) return
         val h = b.overlay.height.toFloat()
-        b.formatPill.translationY = f.top
+        // the format pill lives in the top bar now; frame badges track the visible frame
         b.statusBox.translationX = f.left
         b.statusBox.translationY = f.top
         b.afBadge.translationY = f.top
+        b.meBadge.translationX = -(b.overlay.width - f.right)
+        b.meBadge.translationY = f.top
         b.zoomRow.translationY = -(h - f.bottom)
     }
 

@@ -41,6 +41,34 @@ object LutLibrary {
         listOf(
             Look("none", "NONE", "NONE", null, false, c("#4A4A4A")),
             Look("natural", "NATURAL", "NATURAL", "asset:natural_lut.png", false, c("#B9A58A")),
+            // Bali Sunset pair (bundled 33-point .cube, pure colour: no grain/glow/border added,
+            // so the saved photo is exactly the LUT at the recipe intensity).
+            Look("bali_sunset", "BALI SUNSET", "BALI", "cube-asset:luts/bali_sunset.cube", false, c("#E8762B")),
+            Look("bali_daylight", "BALI DAYLIGHT", "BALI DAY", "cube-asset:luts/bali_sunset_daylight_v2.cube", false, c("#1F8A80")),
+            // Fuji film simulations (bundled 25-point .cube LUTs, generated and
+            // validated by tools/fuji_sims.py, graded to Mehedi's film samples).
+            // The LUTs are pure colour; light default grain below matches the
+            // samples and can be zeroed per recipe in the editor.
+            Look("fuji_provia", "FUJI PROVIA", "PROVIA", "cube-asset:luts/fuji_provia.cube", false, c("#356B4F")),
+            Look("fuji_velvia", "FUJI VELVIA", "VELVIA", "cube-asset:luts/fuji_velvia.cube", false, c("#1E7A34"),
+                FxParams(grain = 0.08f, grainSize = 0.3f, grainBlur = 0.45f)),
+            Look("fuji_astia", "FUJI ASTIA", "ASTIA", "cube-asset:luts/fuji_astia.cube", false, c("#9A6355"),
+                FxParams(grain = 0.06f, grainSize = 0.3f, grainBlur = 0.5f)),
+            Look("fuji_classic_chrome", "FUJI CLASSIC CHROME", "C.CHROME", "cube-asset:luts/fuji_classic_chrome.cube", false, c("#4A5D5A"),
+                FxParams(grain = 0.18f, grainSize = 0.35f, grainBlur = 0.45f)),
+            Look("fuji_classic_neg", "FUJI CLASSIC NEG", "C.NEG", "cube-asset:luts/fuji_classic_neg.cube", false, c("#7A3B2E"),
+                FxParams(grain = 0.28f, grainSize = 0.4f, grainBlur = 0.4f)),
+            Look("fuji_nostalgic_neg", "FUJI NOSTALGIC NEG", "NOSTALGIC", "cube-asset:luts/fuji_nostalgic_neg.cube", false, c("#8A5518"),
+                FxParams(grain = 0.25f, grainSize = 0.4f, grainBlur = 0.45f)),
+            Look("fuji_pro_neg_hi", "FUJI PRO NEG HI", "PRO HI", "cube-asset:luts/fuji_pro_neg_hi.cube", false, c("#6E5546"),
+                FxParams(grain = 0.08f, grainSize = 0.3f, grainBlur = 0.5f)),
+            Look("fuji_pro_neg_std", "FUJI PRO NEG STD", "PRO STD", "cube-asset:luts/fuji_pro_neg_std.cube", false, c("#5C6B5A"),
+                FxParams(grain = 0.06f, grainSize = 0.3f, grainBlur = 0.5f)),
+            Look("fuji_eterna", "FUJI ETERNA", "ETERNA", "cube-asset:luts/fuji_eterna.cube", false, c("#3E5C66"),
+                FxParams(grain = 0.22f, grainSize = 0.35f, grainBlur = 0.45f)),
+            // Instant-print look: use the PRINT border in the recipe editor.
+            Look("fuji_acros", "FUJI ACROS", "ACROS", "cube-asset:luts/fuji_acros.cube", false, c("#2B2B2B"),
+                FxParams(grain = 0.30f, grainSize = 0.35f, grainBlur = 0.4f)),
             Look("portrait160", "PORTRAIT 160", "P160", "asset:portrait160_lut.png", false, c("#8E8AD8"),
                 FxParams(grain = 0.18f, grainSize = 0.3f, grainBlur = 0.5f, halation = 0.12f)),
             Look("golden200", "GOLDEN 200", "G200", "asset:golden200_lut.png", false, c("#F0A733"),
