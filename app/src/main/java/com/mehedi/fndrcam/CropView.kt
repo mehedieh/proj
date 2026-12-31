@@ -47,6 +47,8 @@ class CropView @JvmOverloads constructor(
         invalidate()
     }
 
+    val currentAspect get() = aspect
+
     fun setAspect(a: Float) {
         aspect = a
         if (a > 0f && !imageRect.isEmpty) applyAspectToCrop()
@@ -54,8 +56,27 @@ class CropView @JvmOverloads constructor(
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        computeImageRect(); resetCrop()
+        // keep the user's selection (as fractions of the image) across layout changes
+        val keep = getCropNormalized()
+        computeImageRect()
+        if (keep != null && ow > 0) setCropNormalized(keep) else resetCrop()
     }
+
+    /** Places the crop selection from normalised (0..1) image coordinates. */
+    fun setCropNormalized(n: RectF) {
+        if (imageRect.isEmpty) computeImageRect()
+        if (imageRect.isEmpty) return
+        cropRect.set(
+            imageRect.left + n.left.coerceIn(0f, 1f) * imageRect.width(),
+            imageRect.top + n.top.coerceIn(0f, 1f) * imageRect.height(),
+            imageRect.left + n.right.coerceIn(0f, 1f) * imageRect.width(),
+            imageRect.top + n.bottom.coerceIn(0f, 1f) * imageRect.height()
+        )
+        if (aspect > 0f) applyAspectToCrop() else clampToImage()
+        invalidate()
+    }
+
+    fun resetCropSelection() { resetCrop(); invalidate() }
 
     private fun computeImageRect() {
         val bmp = bitmap ?: return
