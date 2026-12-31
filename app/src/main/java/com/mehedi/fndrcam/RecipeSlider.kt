@@ -39,11 +39,11 @@ class RecipeSlider @JvmOverloads constructor(
     private val ticks = 34
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(190, 237, 234, 228); textSize = 10.5f * density
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL); letterSpacing = 0.1f
+        typeface = AppFonts.regular(context); letterSpacing = 0.1f
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = accent; textSize = 11f * density; textAlign = Paint.Align.RIGHT
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = AppFonts.semiBold(context); fontFeatureSettings = "tnum"
     }
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.4f * density; strokeCap = Paint.Cap.ROUND }
     private var lastTap = 0L

@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="centerCrop"
-        android:background="#111111" />
+        android:background="#FF141414" />
 
     <TextView
         android:id="@+id/badge"
@@ -21,9 +21,8 @@
         android:background="@drawable/timer_chip"
         android:paddingHorizontal="6dp"
         android:paddingVertical="2dp"
-        android:fontFamily="sans-serif"
-        android:textStyle="bold"
-        android:textColor="#FFE9CE8C"
+        android:fontFamily="@font/inter_medium"
+        android:textColor="#FFFFFFFF"
         android:textSize="9sp"
         android:text="RAW"
         android:visibility="gone" />

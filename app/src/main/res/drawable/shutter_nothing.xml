@@ -1,14 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Matte monochrome shutter: solid charcoal ring, white core. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="oval">
-            <solid android:color="#40121214" />
-            <stroke android:width="3dp" android:color="#F2FFFFFF" />
-        </shape>
-    </item>
+    <item><shape android:shape="oval">
+        <gradient android:angle="270" android:startColor="#FF1B1B1B" android:endColor="#FF101010" />
+        <stroke android:width="3dp" android:color="#FFF2F2F2" /></shape></item>
     <item android:top="7dp" android:bottom="7dp" android:left="7dp" android:right="7dp">
-        <shape android:shape="oval">
-            <solid android:color="#FFFFFFFF" />
-        </shape>
-    </item>
+        <shape android:shape="oval"><gradient android:angle="270" android:startColor="#FFF6F6F6" android:endColor="#FFDADADA" /></shape></item>
 </layer-list>

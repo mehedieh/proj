@@ -13,11 +13,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mehedi.fndrcam.databinding.ActivityBinBinding
+import com.mehedi.fndrcam.editor.ui.Sheets
 import java.util.concurrent.Executors
 
 /** Recycle bin: photos deleted from the roll, each with the time left before it's gone for good. */
@@ -43,13 +43,11 @@ class BinActivity : AppCompatActivity() {
         b.grid.adapter = Adapter()
         b.emptyButton.setOnClickListener {
             if (items.isEmpty()) return@setOnClickListener
-            AlertDialog.Builder(this)
-                .setTitle("Empty the bin?")
-                .setMessage("${items.size} photo${if (items.size == 1) "" else "s"} will be deleted for good. This can't be undone.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete forever") { _, _ ->
-                    io.execute { RecycleBin.empty(this); runOnUiThread { refresh(); toast("Bin emptied") } }
-                }.show()
+            Sheets.alert(this, "Empty the bin?",
+                message = "${items.size} photo${if (items.size == 1) "" else "s"} will be deleted for good. This can't be undone.",
+                positive = "Delete forever") {
+                io.execute { RecycleBin.empty(this); runOnUiThread { refresh(); toast("Bin emptied") } }
+            }
         }
     }
 
@@ -73,22 +71,19 @@ class BinActivity : AppCompatActivity() {
     }
 
     private fun open(e: RecycleBin.Entry) {
-        AlertDialog.Builder(this)
-            .setTitle(e.name)
-            .setMessage("Deleted for good in ${RecycleBin.label(e.remaining())}.")
-            .setNeutralButton("Cancel", null)
-            .setNegativeButton("Delete forever") { _, _ ->
-                io.execute { RecycleBin.deleteForever(this, e.id); runOnUiThread { refresh() } }
-            }
-            .setPositiveButton("Restore") { _, _ ->
-                io.execute {
-                    val uri = RecycleBin.restore(this, e.id)
-                    runOnUiThread {
-                        toast(if (uri != null) "Restored to the roll" else "Couldn't restore this photo")
-                        refresh()
-                    }
+        Sheets.alert(this, e.name,
+            message = "Deleted for good in ${RecycleBin.label(e.remaining())}.",
+            neutral = "Delete forever",
+            onNeutral = { io.execute { RecycleBin.deleteForever(this, e.id); runOnUiThread { refresh() } } },
+            positive = "Restore") {
+            io.execute {
+                val uri = RecycleBin.restore(this, e.id)
+                runOnUiThread {
+                    toast(if (uri != null) "Restored to the roll" else "Couldn't restore this photo")
+                    refresh()
                 }
-            }.show()
+            }
+        }
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()
@@ -110,7 +105,7 @@ class BinActivity : AppCompatActivity() {
             box.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             val t = TextView(parent.context).apply {
                 textSize = 10f
-                typeface = android.graphics.Typeface.MONOSPACE
+                typeface = AppFonts.medium(context)
                 setTextColor(Color.WHITE)
                 setBackgroundResource(R.drawable.timer_chip)
                 setPadding((7 * d).toInt(), (3 * d).toInt(), (7 * d).toInt(), (3 * d).toInt())
@@ -126,7 +121,8 @@ class BinActivity : AppCompatActivity() {
             val e = items[position]
             val left = e.remaining()
             h.time.text = RecycleBin.label(left) + " left"
-            h.time.setTextColor(if (left < 30 * 60_000L) Color.parseColor("#FF6B6B") else Color.WHITE)
+            // monochrome urgency: white when nearly gone, muted grey otherwise
+            h.time.setTextColor(if (left < 30 * 60_000L) Color.WHITE else Color.rgb(0xC8, 0xC8, 0xC8))
             h.box.contentDescription = "${e.name}, deleted for good in ${RecycleBin.label(left)}. Tap to restore."
             h.img.tag = e.id
             h.img.setImageDrawable(null)

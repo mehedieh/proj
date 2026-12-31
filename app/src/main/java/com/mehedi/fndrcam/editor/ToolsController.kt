@@ -27,6 +27,7 @@ import com.mehedi.fndrcam.editor.ui.EditSlider
 import com.mehedi.fndrcam.editor.ui.MatteChip
 import com.mehedi.fndrcam.editor.ui.MattePill
 import com.mehedi.fndrcam.editor.ui.MatteSegmentedControl
+import com.mehedi.fndrcam.editor.ui.MatteSwitch
 import com.mehedi.fndrcam.editor.ui.MatteTokens
 import com.mehedi.fndrcam.editor.ui.Sheets
 import com.mehedi.fndrcam.editor.ui.ToolOverlayView
@@ -119,10 +120,10 @@ class ToolsController(private val a: EditorActivity) {
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, a.dp(4), 0, a.dp(4)) }
         row.addView(Sheets.pill(a, R.drawable.ic_e_back, "Tools") { close() }.apply { contentDescription = "Back to tools" })
         row.addView(TextView(a).apply {
-            text = t.title; textSize = MatteTokens.TYPE_TITLE; typeface = MatteTokens.typefaceMedium
+            text = t.title; textSize = MatteTokens.TYPE_TITLE; typeface = MatteTokens.typefaceMedium(a)
             setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA)); gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Sheets.pill(a, 0, "Done") { close() })
+        row.addView(Sheets.pill(a, 0, "Done") { close() }.apply { (this as? com.mehedi.fndrcam.editor.ui.MattePill)?.isPrimary = true })
         return row
     }
 
@@ -134,8 +135,24 @@ class ToolsController(private val a: EditorActivity) {
         return HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(r); setPadding(0, a.dp(4), 0, a.dp(4)) }
     }
 
-    private fun toggle(text: String, on: Boolean, click: () -> Unit) = MattePill(a).apply {
-        set(0, text, null); isSelected = on; setOnClickListener { click() }
+    /** Binary editor toggle as a matte monochromatic sliding switch (ON = white) with its label above. */
+    private fun toggle(text: String, on: Boolean, click: () -> Unit): View {
+        val col = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        col.addView(TextView(a).apply {
+            this.text = text; textSize = MatteTokens.TYPE_CAPTION
+            typeface = MatteTokens.typefaceMedium(a)
+            setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA))
+            gravity = Gravity.CENTER
+        })
+        col.addView(MatteSwitch(a).apply {
+            contentDescription = text
+            setChecked(on, animate = false)
+            onToggle = { click() }
+        })
+        return col
     }
 
     private fun fslider(label: String, min: Float, max: Float, def: Float, decimals: Int, value: Float, suffix: String = "",
@@ -194,7 +211,7 @@ class ToolsController(private val a: EditorActivity) {
         }.toTypedArray()))
         val m = selectedMask() ?: return
         col.addView(hscroll(
-            toggle(if (showMask) "Overlay on" else "Overlay off", showMask) { showMask = !showMask; updateMaskPreview(); refresh() },
+            toggle("Overlay", showMask) { showMask = !showMask; updateMaskPreview(); refresh() },
             toggle("Invert", m.invert) { updateMask(m.copy(invert = !m.invert), "Mask: invert", true); refresh() },
             Sheets.pill(a, R.drawable.ic_e_copy, "Duplicate") {
                 val id = (L.masks.maxOfOrNull { it.id } ?: 0) + 1
@@ -262,12 +279,12 @@ class ToolsController(private val a: EditorActivity) {
 
     private val white get() = ToolOverlayView.stroke(a)
     private val dashed get() = ToolOverlayView.stroke(a).apply { pathEffect = DashPathEffect(floatArrayOf(8f * d, 6f * d), 0f) }
-    private val handleFill = ToolOverlayView.fill(Color.WHITE)
-    private val accentFill get() = ToolOverlayView.fill(MatteTokens.accent)
+    private val handleFill = ToolOverlayView.fill(Color.rgb(0x9A, 0x9A, 0x9A))
+    private val activeFill = ToolOverlayView.fill(Color.WHITE)
 
     private fun handle(c: Canvas, x: Float, y: Float, on: Boolean = false) {
-        c.drawCircle(x, y, 7f * d, if (on) accentFill else handleFill)
-        c.drawCircle(x, y, 7f * d, ToolOverlayView.stroke(a, Color.argb(120, 0, 0, 0), 1f))
+        c.drawCircle(x, y, if (on) 8f * d else 7f * d, if (on) activeFill else handleFill)
+        c.drawCircle(x, y, if (on) 8f * d else 7f * d, ToolOverlayView.stroke(a, Color.argb(160, 0, 0, 0), 1f))
     }
 
     private fun nx(x: Float, img: RectF) = ((x - img.left) / img.width()).coerceIn(0f, 1f)

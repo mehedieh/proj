@@ -3,12 +3,10 @@ package com.mehedi.fndrcam.editor.ui
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Color
 import android.graphics.ColorFilter
-import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -17,8 +15,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
-import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -34,39 +30,47 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.util.Random
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** Design tokens for the editor. Screens read these; nothing is hard-coded elsewhere. */
+/**
+ * Strict matte monochromatic design tokens for the whole app (non-camera screens here;
+ * camera Compose mirrors the same values). Deep black ground, solid charcoal surfaces
+ * (#141414–#1E1E1E), thin subtle borders, white active, muted grey secondary.
+ * No translucency, no blur, no coloured chrome accent. Screens read these tokens.
+ */
 object MatteTokens {
-    // colour
-    const val FILL = 0x141414
-    const val FILL_FALLBACK = 0x1C1C1C
-    const val FILL_ALPHA = 0.60f
-    const val FILL_ALPHA_FALLBACK = 0.92f
-    const val FILL_ALPHA_BOOST = 0.75f       // over very light photo regions, and while pressed
-    const val SELECTED_ALPHA = 0.92f          // light matte fill
-    const val NOISE_ALPHA = 0.025f
-    const val HAIRLINE_ALPHA = 0.08f
-    const val CONTENT_ALPHA = 0.90f
-    const val SECONDARY_ALPHA = 0.55f
-    const val DISABLED_ALPHA = 0.38f
-    const val INK = 0x0E0E0E                  // near-black content on selected controls
-    const val ACCENT = 0xE9CE8C               // CKMRA yellow, for values and active marks
-    const val CLIP_HIGH = 0xFF3B30
-    const val CLIP_LOW = 0x3B82F6
+    // colour — solid only; alpha tokens below are for text/icon content, never panels
+    const val BG = 0x050505
+    const val FILL = 0x141414                 // sheet / panel
+    const val FILL_FALLBACK = 0x1A1A1A        // raised control
+    const val RAISED = 0x1E1E1E
+    const val WELL = 0x0E0E0E                 // recessed track / groove
+    const val BORDER = 0x2A2A2A
+    const val FILL_ALPHA = 1f
+    const val FILL_ALPHA_FALLBACK = 1f
+    const val FILL_ALPHA_BOOST = 1f
+    const val SELECTED_ALPHA = 1f             // tonal graphite selected fill (never white block)
+    const val NOISE_ALPHA = 0.032f   // fine matte grain, reference texture
+    const val HAIRLINE_ALPHA = 0.16f
+    const val CONTENT_ALPHA = 0.95f
+    const val SECONDARY_ALPHA = 0.60f
+    const val DISABLED_ALPHA = 0.35f
+    const val INK = 0x0A0A0A                  // near-black content on white active controls
+    const val ACCENT = 0xFFFFFF               // active mark = white (name kept for callers)
+    const val CLIP_HIGH = 0xFF3B30            // functional histogram clip marker only
+    const val CLIP_LOW = 0x3B82F6             // functional histogram clip marker only
 
     // geometry (dp)
     const val CIRCLE = 44f
     const val TOUCH = 48f
     const val PILL_H = 40f
     const val PILL_PAD = 16f
-    const val SHEET_RADIUS = 28f
+    const val SHEET_RADIUS = 24f
+    const val CARD_RADIUS = 16f
     const val HAIRLINE = 1f
-    const val ELEVATION = 6f
-    const val BLUR_RADIUS = 28f               // backdrop blur target (see DECISIONS.md)
+    const val ELEVATION = 2f
     fun space(n: Int) = 4f * n                // 4dp grid
 
     // type (sp)
@@ -80,14 +84,11 @@ object MatteTokens {
     const val MEDIUM = 200L
     const val SLOW = 250L
     const val PRESS = 120L
-    const val PRESS_SCALE = 0.94f
+    const val PRESS_SCALE = 0.97f
 
-    /** True on phones where the translucent fill is used (API 31+ and not in battery saver). */
-    fun translucent(ctx: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 31) return false
-        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        return pm?.isPowerSaveMode != true
-    }
+    /** Surfaces are always solid matte charcoal. Kept for callers; never translucent. */
+    @Suppress("UNUSED_PARAMETER")
+    fun translucent(ctx: Context): Boolean = false
 
     /** 0 when the user turned animations off; durations are multiplied by this. */
     fun animScale(ctx: Context): Float = try {
@@ -97,35 +98,60 @@ object MatteTokens {
     fun dur(ctx: Context, ms: Long): Long = (ms * animScale(ctx)).toLong()
 
     fun white(alpha: Float) = Color.argb((alpha * 255).toInt(), 255, 255, 255)
-    fun ink(alpha: Float = 1f) = Color.argb((alpha * 255).toInt(), 0x0E, 0x0E, 0x0E)
-    val accent get() = Color.rgb(0xE9, 0xCE, 0x8C)
+    fun grey(v: Int, alpha: Float = 1f) = Color.argb((alpha * 255).toInt(), v, v, v)
+    fun ink(alpha: Float = 1f) = Color.argb((alpha * 255).toInt(), 0x0A, 0x0A, 0x0A)
+    /** White active mark. Name kept so existing callers become monochromatic unchanged. */
+    val accent get() = Color.WHITE
+    val border get() = Color.rgb(0x2A, 0x2A, 0x2A)
+    val separator get() = Color.rgb(0x24, 0x24, 0x24)
 
-    /** Set from the editor when the photo behind the controls is very light. */
+    /** Legacy flag from the editor; solid surfaces ignore it. */
     var boost = false
 
     fun dp(ctx: Context, v: Float) = v * ctx.resources.displayMetrics.density
     fun sp(ctx: Context, v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, ctx.resources.displayMetrics)
 
-    val typeface: Typeface by lazy { Typeface.create("sans-serif", Typeface.NORMAL) }
-    val typefaceMedium: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    fun typeface(ctx: Context): Typeface = com.mehedi.fndrcam.AppFonts.regular(ctx)
+    fun typefaceMedium(ctx: Context): Typeface = com.mehedi.fndrcam.AppFonts.medium(ctx)
+    fun typefaceSemiBold(ctx: Context): Typeface = com.mehedi.fndrcam.AppFonts.semiBold(ctx)
+    fun typefaceBold(ctx: Context): Typeface = com.mehedi.fndrcam.AppFonts.bold(ctx)
+}
 
-    private var noise: Bitmap? = null
-    fun noiseBitmap(): Bitmap = noise ?: run {
-        val r = Random(11)
-        val px = IntArray(64 * 64) { val v = 96 + r.nextInt(160); Color.rgb(v, v, v) }
-        Bitmap.createBitmap(px, 64, 64, Bitmap.Config.ARGB_8888).also { noise = it }
+/** One fixed grain tile shared by every View-side matte surface. */
+object MatteGrain {
+    val tile: List<Triple<Float, Float, Boolean>> by lazy {
+        var s = 0x2F6E2B1
+        fun next(): Float {
+            s = s * 1103515245 + 12345
+            return ((s ushr 16) and 0x7FFF) / 32767f
+        }
+        List(340) { i -> Triple(next(), next(), i % 2 == 0) }
     }
 }
 
-/** The matte surface: translucent fill, static noise, inner hairline. Shapes: circle, pill, sheet, rounded. */
-class MatteDrawable(private val ctx: Context, private val shape: Int, private val radiusDp: Float = 0f) : Drawable() {
+/**
+ * The matte surface: charcoal with a subtle vertical tonal falloff, fine
+ * deterministic grain, soft inner top highlight / bottom shadow (inverted
+ * when recessed), thin subtle border. No translucency, no gloss, no blur.
+ * Selected = tonal graphite (lighter face, white content, status dot where
+ * labelled); [primaryFill] = refined off-white for the main CTA only;
+ * pressed = recessed tonal step, scale 0.97.
+ * Shapes: circle, pill, sheet, rounded.
+ */
+class MatteDrawable(private val ctx: Context, private val shape: Int, private val radiusDp: Float = MatteTokens.CARD_RADIUS) : Drawable() {
     companion object { const val CIRCLE = 0; const val PILL = 1; const val SHEET = 2; const val ROUNDED = 3 }
 
     var selectedFill = false
         set(v) { field = v; invalidateSelf() }
+    /** Refined off-white face, reserved for the main CTA (Save/Done/positive). */
+    var primaryFill = false
+        set(v) { field = v; invalidateSelf() }
+    /** Charcoal fill with a white ring (look cards, where a white fill would swamp the thumbnail). */
+    var selectedRing = false
+        set(v) { field = v; invalidateSelf() }
     var pressedFill = false
         set(v) { field = v; invalidateSelf() }
-    /** Recessed well (toggle tracks, grooves): dark inner shadow, faint bottom highlight. */
+    /** Recessed well (segmented track, grooves): darker solid, same thin border. */
     var recessed = false
         set(v) { field = v; invalidateSelf() }
     private var alphaFactor = 255
@@ -133,9 +159,6 @@ class MatteDrawable(private val ctx: Context, private val shape: Int, private va
     var insetPx = 0f
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val noise = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = BitmapShader(MatteTokens.noiseBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-    }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val path = Path()
     private val rect = RectF()
@@ -154,46 +177,90 @@ class MatteDrawable(private val ctx: Context, private val shape: Int, private va
             }
             else -> { val r = MatteTokens.dp(ctx, radiusDp); path.addRoundRect(rect, r, r, Path.Direction.CW) }
         }
-        // tactile surface: vertical gradient, top highlight, bottom shade;
-        // pressed inverts the gradient (pressed-in), recessed is a dark well,
-        // selected is the pale film-yellow raised segment.
-        val translucent = MatteTokens.translucent(ctx)
-        var a = if (translucent) MatteTokens.FILL_ALPHA else MatteTokens.FILL_ALPHA_FALLBACK
-        if (pressedFill || MatteTokens.boost) a = max(a, MatteTokens.FILL_ALPHA_BOOST)
-        fun c(r: Int, g: Int, bl: Int, alpha: Float = a) =
-            Color.argb((alpha * 255).toInt(), r, g, bl)
-        val (topC, botC) = when {
-            selectedFill && pressedFill -> c(0xDD, 0xBE, 0x7C, 0.97f) to c(0xE9, 0xCE, 0x8C, 0.97f)
-            selectedFill -> c(0xF4, 0xDE, 0xA6, 0.97f) to c(0xE2, 0xC3, 0x7E, 0.97f)
-            recessed -> c(0x0A, 0x0A, 0x0A, 0.96f) to c(0x17, 0x17, 0x17, 0.96f)
-            pressedFill -> c(0x10, 0x10, 0x10) to c(0x1C, 0x1C, 0x1C)
-            shape == CIRCLE -> c(0x2C, 0x2C, 0x2C) to c(0x15, 0x15, 0x15)
-            else -> c(0x25, 0x25, 0x25) to c(0x14, 0x14, 0x14)
+        // Tonal falloff only (top -> bottom), matching the Compose tokens:
+        // raised #242424->#161616, sheet #1B1B1B->#101010, recessed/pressed
+        // #0D0D0D->#191919, selected tonal graphite #383838->#282828,
+        // primary CTA refined off-white #F7F7F7->#E2E2E2.
+        val (top, bottom) = when {
+            primaryFill && pressedFill -> 0xE8E8E8 to 0xD2D2D2
+            primaryFill -> 0xF7F7F7 to 0xE2E2E2
+            selectedFill && pressedFill -> 0x2E2E2E to 0x232323
+            selectedFill -> 0x383838 to 0x282828
+            recessed || pressedFill -> 0x0D0D0D to 0x191919
+            shape == SHEET -> 0x1B1B1B to 0x101010
+            else -> 0x242424 to 0x161616
         }
-        fill.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, topC, botC, Shader.TileMode.CLAMP)
+        fill.shader = LinearGradient(
+            0f, rect.top, 0f, rect.bottom,
+            Color.rgb(top shr 16 and 0xFF, top shr 8 and 0xFF, top and 0xFF),
+            Color.rgb(bottom shr 16 and 0xFF, bottom shr 8 and 0xFF, bottom and 0xFF),
+            Shader.TileMode.CLAMP
+        )
         fill.alpha = alphaFactor
         canvas.drawPath(path, fill)
         fill.shader = null
-        noise.alpha = (MatteTokens.NOISE_ALPHA * 255).toInt().coerceAtLeast(4)
-        canvas.drawPath(path, noise)
         canvas.save()
         canvas.clipPath(path)
-        // top rim light (or inner shadow when recessed/pressed) + bottom shade/highlight
-        val rimH = max(hair * 6f, rect.height() * 0.38f)
-        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        rimPaint.shader = LinearGradient(0f, rect.top, 0f, rect.top + rimH,
-            if (recessed || pressedFill) Color.argb(120, 0, 0, 0)
-            else if (selectedFill) Color.argb(90, 255, 252, 240)
-            else Color.argb(46, 255, 250, 238),
-            Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawRect(rect.left, rect.top, rect.right, rect.top + rimH, rimPaint)
-        rimPaint.shader = LinearGradient(0f, rect.bottom - rimH, 0f, rect.bottom,
-            Color.TRANSPARENT,
-            if (recessed) Color.argb(40, 255, 250, 238) else Color.argb(90, 0, 0, 0),
-            Shader.TileMode.CLAMP)
-        canvas.drawRect(rect.left, rect.bottom - rimH, rect.right, rect.bottom, rimPaint)
-        edge.strokeWidth = hair
-        edge.color = if (selectedFill) MatteTokens.ink(0.10f) else MatteTokens.white(MatteTokens.HAIRLINE_ALPHA)
+        // Fine deterministic grain, same seed/tile as the Compose texture.
+        run {
+            val tilePx = MatteTokens.dp(ctx, 85f)
+            val light = Paint().apply {
+                color = Color.WHITE
+                alpha = ((if (primaryFill) 0.012f else MatteTokens.NOISE_ALPHA) * alphaFactor).toInt()
+            }
+            val dark = Paint().apply {
+                color = Color.BLACK
+                alpha = ((if (primaryFill) 0.018f else 0.038f) * alphaFactor).toInt()
+            }
+            val r = max(0.7f, MatteTokens.dp(ctx, 0.45f))
+            var ty = rect.top - tilePx
+            while (ty < rect.bottom) {
+                var tx = rect.left - tilePx
+                while (tx < rect.right) {
+                    for ((fx, fy, isLight) in MatteGrain.tile) {
+                        val x = tx + fx * tilePx; val y = ty + fy * tilePx
+                        if (x in rect.left..rect.right && y in rect.top..rect.bottom) {
+                            canvas.drawCircle(x, y, r, if (isLight) light else dark)
+                        }
+                    }
+                    tx += tilePx
+                }
+                ty += tilePx
+            }
+        }
+        // Physical inner edge: raised = top highlight + bottom shade;
+        // recessed/pressed inverts; light faces shade in dark.
+        run {
+            val band = min(rect.height() * 0.34f, MatteTokens.dp(ctx, 14f))
+            val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = MatteTokens.dp(ctx, 1.4f)
+            }
+            val isRecessed = recessed || pressedFill
+            edgePaint.color = when {
+                isRecessed && !primaryFill -> Color.argb((0.42f * alphaFactor).toInt(), 0, 0, 0)
+                primaryFill -> Color.argb((0.55f * alphaFactor).toInt(), 255, 255, 255)
+                selectedFill -> Color.argb((0.13f * alphaFactor).toInt(), 255, 255, 255)
+                else -> Color.argb((0.075f * alphaFactor).toInt(), 255, 255, 255)
+            }
+            canvas.save(); canvas.clipRect(rect.left, rect.top, rect.right, rect.top + band)
+            canvas.drawPath(path, edgePaint); canvas.restore()
+            edgePaint.color = when {
+                isRecessed && !primaryFill -> Color.argb((0.075f * alphaFactor).toInt(), 255, 255, 255)
+                primaryFill -> Color.argb((0.16f * alphaFactor).toInt(), 0, 0, 0)
+                else -> Color.argb((0.34f * alphaFactor).toInt(), 0, 0, 0)
+            }
+            canvas.save(); canvas.clipRect(rect.left, rect.bottom - band, rect.right, rect.bottom)
+            canvas.drawPath(path, edgePaint); canvas.restore()
+        }
+        edge.strokeWidth = if (selectedRing) hair * 2f else hair
+        edge.color = when {
+            selectedRing -> Color.rgb(0x9A, 0x9A, 0x9A)
+            primaryFill -> Color.rgb(0xCF, 0xCF, 0xCF)
+            selectedFill -> Color.rgb(0x4A, 0x4A, 0x4A)
+            else -> MatteTokens.border
+        }
+        edge.alpha = alphaFactor
         canvas.drawPath(path, edge) // stroke centred on the edge, clipped = inner hairline
         canvas.restore()
     }
@@ -201,7 +268,7 @@ class MatteDrawable(private val ctx: Context, private val shape: Int, private va
     override fun setAlpha(alpha: Int) { alphaFactor = alpha; fill.alpha = alpha; invalidateSelf() }
     override fun setColorFilter(colorFilter: ColorFilter?) {}
     @Deprecated("Deprecated in Java")
-    override fun getOpacity() = PixelFormat.TRANSLUCENT
+    override fun getOpacity() = PixelFormat.OPAQUE
 
     fun outline(view: View) {
         view.outlineProvider = object : ViewOutlineProvider() {
@@ -220,7 +287,7 @@ class MatteDrawable(private val ctx: Context, private val shape: Int, private va
     }
 }
 
-/** Shared press behaviour: scale 0.94 over 120 ms, fill to 75%, light haptic tick. */
+/** Shared press behaviour: scale 0.97 over 120 ms, face darkens, light haptic tick. */
 private fun View.mattePress(d: MatteDrawable, e: MotionEvent) {
     val dur = MatteTokens.dur(context, MatteTokens.PRESS)
     when (e.actionMasked) {
@@ -257,10 +324,15 @@ class MatteIconButton @JvmOverloads constructor(ctx: Context, attrs: AttributeSe
         setMeasuredDimension(resolveSize(s, widthMeasureSpec), resolveSize(s, heightMeasureSpec))
     }
 
+    /** Main-CTA off-white face (Save/Done); selected alone is tonal graphite. */
+    var isPrimary: Boolean = false
+        set(v) { field = v; bg.primaryFill = v; applyTint() }
+
     override fun setSelected(selected: Boolean) {
         super.setSelected(selected)
         bg.selectedFill = selected
         applyTint()
+        invalidate()
     }
 
     override fun setEnabled(enabled: Boolean) {
@@ -271,10 +343,20 @@ class MatteIconButton @JvmOverloads constructor(ctx: Context, attrs: AttributeSe
     private fun applyTint() {
         val c = when {
             !isEnabled -> MatteTokens.white(MatteTokens.DISABLED_ALPHA)
-            isSelected -> MatteTokens.ink()
+            isPrimary -> MatteTokens.ink()
+            isSelected -> Color.WHITE
             else -> MatteTokens.white(MatteTokens.CONTENT_ALPHA)
         }
         imageTintList = ColorStateList.valueOf(c)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (isSelected && !isPrimary && isEnabled) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            canvas.drawCircle(width / 2f, height - MatteTokens.dp(context, 7f),
+                MatteTokens.dp(context, 1.75f), p)
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -303,9 +385,9 @@ class MattePill @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         addView(icon, LayoutParams(s, s).apply { marginEnd = MatteTokens.dp(ctx, 8f).toInt() })
         val col = LinearLayout(ctx).apply { orientation = VERTICAL }
         label.textSize = MatteTokens.TYPE_BODY
-        label.typeface = MatteTokens.typefaceMedium
+        label.typeface = MatteTokens.typefaceSemiBold(ctx)
         subtitle.textSize = MatteTokens.TYPE_CAPTION
-        subtitle.typeface = MatteTokens.typeface
+        subtitle.typeface = MatteTokens.typeface(ctx)
         col.addView(label); col.addView(subtitle)
         addView(col)
         isClickable = true
@@ -322,6 +404,10 @@ class MattePill @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         contentDescription = if (sub.isNullOrEmpty()) text else "$text, $sub"
     }
 
+    /** Main-CTA off-white face (Save/Done/positive); selected alone is tonal graphite. */
+    var isPrimary: Boolean = false
+        set(v) { field = v; bg.primaryFill = v; setColors() }
+
     override fun setSelected(selected: Boolean) {
         super.setSelected(selected)
         bg.selectedFill = selected
@@ -329,8 +415,16 @@ class MattePill @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
     }
 
     private fun setColors() {
-        val main = if (isSelected) MatteTokens.ink() else MatteTokens.white(MatteTokens.CONTENT_ALPHA)
-        val sec = if (isSelected) MatteTokens.ink(0.6f) else MatteTokens.white(MatteTokens.SECONDARY_ALPHA)
+        val main = when {
+            isPrimary -> MatteTokens.ink()
+            isSelected -> Color.WHITE
+            else -> MatteTokens.white(MatteTokens.CONTENT_ALPHA)
+        }
+        val sec = when {
+            isPrimary -> MatteTokens.ink(0.6f)
+            isSelected -> MatteTokens.white(0.72f)
+            else -> MatteTokens.white(MatteTokens.SECONDARY_ALPHA)
+        }
         icon.imageTintList = ColorStateList.valueOf(main)
         label.setTextColor(main)
         subtitle.setTextColor(sec)
@@ -356,8 +450,8 @@ class MatteChip @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         background = bg
         gravity = Gravity.CENTER
         textSize = MatteTokens.TYPE_LABEL
-        typeface = MatteTokens.typefaceMedium
-        val p = MatteTokens.dp(ctx, 12f).toInt()
+        typeface = MatteTokens.typefaceSemiBold(ctx)
+        val p = MatteTokens.dp(ctx, 14f).toInt()
         setPadding(p, 0, p, 0)
         minHeight = MatteTokens.dp(ctx, 32f).toInt()
         minWidth = MatteTokens.dp(ctx, 48f).toInt()
@@ -365,6 +459,10 @@ class MatteChip @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         isFocusable = true
         refresh()
     }
+
+    /** Main-CTA off-white face; selected alone is tonal graphite. */
+    var isPrimary: Boolean = false
+        set(v) { field = v; bg.primaryFill = v; refresh() }
 
     override fun setSelected(selected: Boolean) {
         super.setSelected(selected)
@@ -380,7 +478,8 @@ class MatteChip @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
     private fun refresh() {
         setTextColor(when {
             !isEnabled -> MatteTokens.white(MatteTokens.DISABLED_ALPHA)
-            isSelected -> MatteTokens.ink()
+            isPrimary -> MatteTokens.ink()
+            isSelected -> Color.WHITE
             else -> MatteTokens.white(MatteTokens.CONTENT_ALPHA)
         })
     }
@@ -391,7 +490,7 @@ class MatteChip @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
     }
 }
 
-/** Matte segmented control: one selected option, light fill on the selection. */
+/** Matte segmented control: recessed track, tonal graphite selection + white text. */
 class MatteSegmentedControl @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : LinearLayout(ctx, attrs) {
     var onSelect: ((Int) -> Unit)? = null
     var selectedIndex = 0
@@ -413,7 +512,7 @@ class MatteSegmentedControl @JvmOverloads constructor(ctx: Context, attrs: Attri
                 text = l
                 gravity = Gravity.CENTER
                 textSize = MatteTokens.TYPE_BODY
-                typeface = MatteTokens.typefaceMedium
+                typeface = MatteTokens.typefaceSemiBold(context)
                 minHeight = MatteTokens.dp(context, 36f).toInt()
                 val p = MatteTokens.dp(context, 14f).toInt()
                 setPadding(p, 0, p, 0)
@@ -436,7 +535,7 @@ class MatteSegmentedControl @JvmOverloads constructor(ctx: Context, attrs: Attri
         for ((k, t) in items.withIndex()) {
             val on = k == i
             t.background = if (on) MatteDrawable(context, MatteDrawable.PILL).apply { selectedFill = true } else null
-            t.setTextColor(if (on) MatteTokens.ink() else MatteTokens.white(MatteTokens.SECONDARY_ALPHA + 0.1f))
+            t.setTextColor(if (on) Color.WHITE else MatteTokens.white(MatteTokens.SECONDARY_ALPHA + 0.1f))
             t.isSelected = on
         }
         if (notify) onSelect?.invoke(i)
@@ -470,8 +569,8 @@ class MatteSheet @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         bg.outline(this)
         elevation = MatteTokens.dp(ctx, MatteTokens.ELEVATION)
         val grip = FrameLayout(ctx)
-        handle.background = MatteDrawable(ctx, MatteDrawable.PILL).apply { selectedFill = true }
-        handle.alpha = 0.55f
+        handle.background = MatteDrawable(ctx, MatteDrawable.PILL).apply { pressedFill = true }
+        handle.alpha = 1f
         grip.addView(handle, FrameLayout.LayoutParams(MatteTokens.dp(ctx, 40f).toInt(), MatteTokens.dp(ctx, 5f).toInt(), Gravity.CENTER))
         grip.contentDescription = "Panel handle. Drag to resize, tap to expand or shrink."
         grip.isClickable = true
@@ -597,4 +696,155 @@ class ShimmerView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
 
     @Suppress("unused")
     private fun clamp(v: Float) = min(1f, max(0f, v))
+}
+
+/**
+ * Matte monochromatic ON/OFF sliding switch: solid recessed charcoal track with a thin
+ * border, solid raised charcoal thumb with a 4x4 dot grip, OFF muted grey / ON white
+ * inside the track (no glow, no colour). Tap or drag; thumb springs, haptic tick.
+ */
+class MatteSwitch @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
+    var onToggle: ((Boolean) -> Unit)? = null
+    var checked: Boolean = false
+        set(v) { if (field != v) { field = v; animateTo(if (v) 1f else 0f) } }
+    private var fraction = 0f
+    private var anim: ValueAnimator? = null
+    private var downX = 0f
+    private var startFraction = 0f
+    private var dragging = false
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = com.mehedi.fndrcam.AppFonts.medium(ctx)
+        textAlign = Paint.Align.CENTER
+    }
+    init {
+        isClickable = true
+        isFocusable = true
+        minimumWidth = MatteTokens.dp(ctx, 88f).toInt()
+        minimumHeight = MatteTokens.dp(ctx, 48f).toInt()
+    }
+
+    fun setChecked(v: Boolean, animate: Boolean = true) {
+        checked = v
+        if (!animate) { anim?.cancel(); fraction = if (v) 1f else 0f; invalidate() }
+    }
+
+    private fun animateTo(target: Float) {
+        anim?.cancel()
+        if (MatteTokens.animScale(context) == 0f) { fraction = target; invalidate(); return }
+        anim = ValueAnimator.ofFloat(fraction, target).apply {
+            duration = MatteTokens.dur(context, 260)
+            interpolator = OvershootInterpolator(0.9f)
+            addUpdateListener { fraction = (it.animatedValue as Float).coerceIn(-0.04f, 1.04f); invalidate() }
+            start()
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(
+            resolveSize(MatteTokens.dp(context, 88f).toInt(), widthMeasureSpec),
+            resolveSize(MatteTokens.dp(context, 48f).toInt(), heightMeasureSpec)
+        )
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val d = resources.displayMetrics.density
+        val trackH = 40f * d
+        val top = (height - trackH) / 2f
+        val track = RectF(0f, top, width.toFloat(), top + trackH)
+        val radius = 10f * d
+        val alpha = if (isEnabled) 255 else 97
+        // solid recessed track + thin border
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(0x0E, 0x0E, 0x0E)
+        paint.alpha = alpha
+        canvas.drawRoundRect(track, radius, radius, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f * d
+        paint.color = MatteTokens.border
+        paint.alpha = alpha
+        canvas.drawRoundRect(track, radius, radius, paint)
+        paint.style = Paint.Style.FILL
+        canvas.save()
+        val clip = Path().apply { addRoundRect(track, radius, radius, Path.Direction.CW) }
+        canvas.clipPath(clip)
+        // labels opposite the thumb: ON white, OFF muted grey
+        val f = fraction.coerceIn(0f, 1f)
+        textPaint.textSize = 10.5f * d
+        val baseline = track.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f
+        textPaint.color = Color.WHITE
+        textPaint.alpha = (alpha * f).toInt()
+        canvas.drawText("ON", width * 0.25f, baseline, textPaint)
+        textPaint.color = Color.rgb(0x8A, 0x8A, 0x8A)
+        textPaint.alpha = (alpha * (1f - f)).toInt()
+        canvas.drawText("OFF", width * 0.75f, baseline, textPaint)
+        canvas.restore()
+        // raised thumb
+        val thumbW = width * 0.45f
+        val travel = width - thumbW - 4f * d
+        val left = 2f * d + fraction * travel
+        val thumb = RectF(left, top + 2f * d, left + thumbW, track.bottom - 2f * d)
+        paint.shader = null
+        paint.color = Color.argb(120, 0, 0, 0)
+        paint.alpha = (alpha * 0.55f).toInt()
+        canvas.drawRoundRect(RectF(thumb.left, thumb.top + 3f * d, thumb.right, thumb.bottom + 3f * d),
+            8f * d, 8f * d, paint)
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(0x26, 0x26, 0x26)
+        paint.alpha = alpha
+        canvas.drawRoundRect(thumb, 8f * d, 8f * d, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f * d
+        paint.color = Color.rgb(0x38, 0x38, 0x38)
+        paint.alpha = alpha
+        canvas.drawRoundRect(thumb, 8f * d, 8f * d, paint)
+        paint.style = Paint.Style.FILL
+        // 4x4 dot grip
+        val dotR = 1.15f * d
+        for (row in 0 until 4) for (col in 0 until 4) {
+            val cx = thumb.left + thumbW * (col + 0.5f) / 4f * 0.55f + thumbW * 0.225f
+            val cy = thumb.top + thumb.height() * (row + 0.5f) / 4f * 0.62f + thumb.height() * 0.19f
+            paint.color = Color.argb(140, 0, 0, 0)
+            canvas.drawCircle(cx, cy + dotR * 0.5f, dotR, paint)
+            paint.color = Color.argb((alpha * 0.78f).toInt(), 0xB0, 0xB0, 0xB0)
+            canvas.drawCircle(cx, cy, dotR, paint)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x; startFraction = fraction; dragging = false
+                anim?.cancel(); return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - downX
+                if (abs(dx) > 6f * resources.displayMetrics.density) dragging = true
+                if (dragging) {
+                    val travel = width * 0.55f
+                    fraction = (startFraction + dx / travel).coerceIn(0f, 1f)
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val next = if (dragging) fraction > 0.5f else !checked
+                dragging = false
+                if (next != checked) {
+                    checked = next
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onToggle?.invoke(next)
+                } else animateTo(if (checked) 1f else 0f)
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> { dragging = false; animateTo(if (checked) 1f else 0f); return true }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean { super.performClick(); return true }
 }

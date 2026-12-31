@@ -41,6 +41,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.mehedi.fndrcam.databinding.ActivityMainBinding
 import androidx.activity.viewModels
 import com.mehedi.fndrcam.ui.compose.*
+import com.mehedi.fndrcam.editor.ui.MatteSwitch
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -485,13 +486,6 @@ class MainActivity : AppCompatActivity() {
     private fun syncComposeLater() { if (composeReady) ui.post { syncCompose() } }
 
     private fun setupComposeControls() {
-        // Liquid Glass regions are in window px; GL needs its own surface origin.
-        b.cameraView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val loc = IntArray(2)
-            b.cameraView.getLocationInWindow(loc)
-            GlassRegions.originX = loc[0].toFloat()
-            GlassRegions.originY = loc[1].toFloat()
-        }
         // XML top bar / deck / zoom row are replaced by Compose; IDs stay for state logic.
         b.topBar.visibility = View.GONE
         b.deck.visibility = View.GONE
@@ -545,7 +539,10 @@ class MainActivity : AppCompatActivity() {
                 onCentre = { releaseFocus(); toast("Focus and metering: centre") },
                 onCustom = { switchCustom() },
                 onCustomLong = { saveCustom() },
-                onClean = { setCleanUi(!cleanUi) }
+                onClean = { setCleanUi(!cleanUi) },
+                onFlashMode = { setFlashMode(it) },
+                onGridSwitch = { on -> setGridSwitch(on) },
+                onHist = { setHistOn(!histOn) }
             ))
         }
         composeReady = true
@@ -606,7 +603,7 @@ class MainActivity : AppCompatActivity() {
         composeVm.update(CameraUiState(
             flashMode = flash.ordinal, flashEnabled = caps?.flashAvailable != false,
             flipEnabled = caps?.hasFront != false,
-            formatLabel = (if (rawOn) "RAW" else "JPG") + " · " + (resList.getOrNull(resIdx)?.label ?: "—").uppercase(Locale.US),
+            formatLabel = ((resList.getOrNull(resIdx)?.label ?: "—") + if (rawOn) " · RAW" else "").uppercase(Locale.US),
             rawOn = rawOn, rawEnabled = caps?.rawAvailable != false,
             gridOn = gridMode != OverlayView.GRID_OFF,
             zoomStops = zoomStops, zoomCur = zoomCur,
@@ -1159,7 +1156,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 textSize = 12.5f
                 setLineSpacing(0f, 0.9f)
-                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                typeface = AppFonts.regular(context)
                 setTextColor(ink)
                 setShadowLayer(4f * d, 0f, 0f, Color.argb(140, 0, 0, 0))
                 text = zoomLabel("", plainStop(s))
@@ -1184,12 +1181,12 @@ class MainActivity : AppCompatActivity() {
                 tv.background = null
                 tv.text = zoomLabel("–\n", plainStop(zoomCur))
                 tv.textSize = 14f
-                tv.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                tv.typeface = AppFonts.medium(this)
                 tv.setTextColor(if (abs(zoomCur - zoomStops[i]) > 0.05f) yellow else ink)
             } else {
                 tv.background = null
                 tv.textSize = 12.5f
-                tv.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                tv.typeface = AppFonts.regular(context)
                 tv.setTextColor(Color.argb(175, 237, 234, 228))
                 tv.text = zoomLabel("\n", plainStop(zoomStops[i]))
             }
@@ -1396,7 +1393,7 @@ class MainActivity : AppCompatActivity() {
             text = "BORDER"
             textSize = 10.5f
             letterSpacing = 0.12f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            typeface = AppFonts.regular(context)
             setTextColor(Color.argb(200, 255, 255, 255))
             layoutParams = LinearLayout.LayoutParams((92 * d).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
@@ -1411,7 +1408,7 @@ class MainActivity : AppCompatActivity() {
                 text = name
                 textSize = 10.5f
                 letterSpacing = 0.1f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = AppFonts.medium(context)
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams((64 * d).toInt(), (28 * d).toInt())
                 setOnClickListener { v -> tickHaptic(v); setFx(fx.copy(border = i)); syncEditor() }
@@ -1561,6 +1558,26 @@ class MainActivity : AppCompatActivity() {
         tickHaptic(b.flashBtn)
     }
 
+    private fun setFlashMode(index: Int) {
+        if (caps?.flashAvailable != true) { toast("No flash on this camera"); syncCompose(); return }
+        flash = CameraGLView.Flash.values().getOrElse(index) { CameraGLView.Flash.OFF }
+        b.cameraView.setFlash(flash)
+        savePrefs(); updateChips(); toast("Flash ${flash.name}")
+    }
+
+    private fun setGridSwitch(on: Boolean) {
+        gridMode = if (on) { if (gridMode == OverlayView.GRID_OFF) 1 else gridMode } else OverlayView.GRID_OFF
+        if (!cleanUi) b.overlay.grid = gridMode
+        savePrefs(); updateChips()
+        toast("Guides: " + OverlayView.GRID_NAMES[gridMode])
+    }
+
+    private fun setHistOn(on: Boolean) {
+        histOn = on
+        b.histogram.visibility = if (histOn) View.VISIBLE else View.INVISIBLE
+        syncCompose()
+    }
+
     private fun cycleResolution() {
         if (capturingNow) return
         if (resList.size <= 1) { toast(if (resList.isEmpty()) "Camera not ready" else "Only one resolution on this lens"); return }
@@ -1679,7 +1696,7 @@ class MainActivity : AppCompatActivity() {
             text = "SETTINGS"
             setTextColor(ink)
             textSize = 15f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = AppFonts.medium(context)
             letterSpacing = 0.2f
             setPadding((4 * d).toInt(), 0, 0, (12 * d).toInt())
         }
@@ -1689,22 +1706,19 @@ class MainActivity : AppCompatActivity() {
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = getDrawable(R.drawable.card_bg)
-                setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (50 * d).toInt()).apply {
-                    bottomMargin = (8 * d).toInt()
-                }
+                setPadding((6 * d).toInt(), 0, (6 * d).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (52 * d).toInt())
                 isClickable = true
                 isFocusable = true
             }
             val l = TextView(this).apply {
-                text = label; setTextColor(Color.argb(210, 255, 255, 255)); textSize = 12f
-                typeface = Typeface.create("sans-serif", Typeface.NORMAL); letterSpacing = 0.1f
+                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 11.5f
+                typeface = AppFonts.light(context); letterSpacing = 0.08f
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val v = TextView(this).apply {
                 text = value(); setTextColor(yellow); textSize = 12f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.08f
+                typeface = AppFonts.medium(context); letterSpacing = 0.08f
             }
             r.addView(l); r.addView(v)
             r.setOnClickListener {
@@ -1713,18 +1727,45 @@ class MainActivity : AppCompatActivity() {
                 v.text = value()
             }
             list.addView(r)
+            list.addView(View(this@MainActivity).apply {
+                setBackgroundColor(Color.argb(18, 255, 255, 255))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+            })
         }
         fun onOff(on: Boolean) = if (on) "ON" else "OFF"
 
-        row("RESOLUTION", { resList.getOrNull(resIdx)?.let { "${it.label} · ${it.size.width}×${it.size.height}" } ?: "—" }) { cycleResolution() }
-        row("RAW + JPG", { if (caps?.rawAvailable == true) onOff(rawOn) else "N/A" }) { toggleRaw() }
-        row("ULTRA HDR", {
-            val c = caps
-            when {
-                c == null || !c.ultraHdrAvailable -> "N/A"
-                else -> onOff(c.ultraHdrOn)
+        // Binary setting as a skeuomorphic sliding switch (recessed track, dot-grip thumb).
+        fun switchRow(label: String, checked: () -> Boolean, enabled: () -> Boolean = { true },
+                      onToggle: () -> Unit) {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((6 * d).toInt(), 0, (2 * d).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (56 * d).toInt())
             }
-        }) {
+            val l = TextView(this).apply {
+                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 11.5f
+                typeface = AppFonts.light(context); letterSpacing = 0.08f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val sw = MatteSwitch(this).apply {
+                contentDescription = label
+                setChecked(checked(), animate = false)
+                isEnabled = enabled()
+                onToggle = { onToggle(); post { setChecked(checked()); isEnabled = enabled() } }
+            }
+            r.addView(l); r.addView(sw)
+            list.addView(r)
+            list.addView(View(this@MainActivity).apply {
+                setBackgroundColor(Color.argb(18, 255, 255, 255))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+            })
+        }
+
+        row("RESOLUTION", { resList.getOrNull(resIdx)?.let { "${it.label} · ${it.size.width}×${it.size.height}" } ?: "—" }) { cycleResolution() }
+        switchRow("RAW + JPG", { rawOn }, { caps?.rawAvailable == true }) { toggleRaw() }
+        switchRow("ULTRA HDR", { caps?.ultraHdrOn == true },
+            { caps?.ultraHdrAvailable == true }) {
             val c = caps
             if (c == null || !c.ultraHdrAvailable) {
                 toast(if (!UltraHdr.platformSupports()) "Ultra HDR needs Android 14 or newer"
@@ -1733,11 +1774,10 @@ class MainActivity : AppCompatActivity() {
                 ultraHdrOn = !c.ultraHdrOn
                 prefs.edit().putBoolean("ultraHdr", ultraHdrOn).apply()
                 b.cameraView.setUltraHdr(ultraHdrOn)
-                // the session reopens; reflect the wanted state until the camera reports back
                 caps = c.copy(ultraHdrOn = ultraHdrOn)
             }
         }
-        row("KEEP ORIGINAL", { onOff(keepOriginal) }) {
+        switchRow("KEEP ORIGINAL", { keepOriginal }) {
             keepOriginal = !keepOriginal
             prefs.edit().putBoolean("keepOriginal", keepOriginal).apply()
             toast(if (keepOriginal) "With a look or effects on, the untouched camera JPEG is also saved to Pictures/CKMRA/Originals"
@@ -1763,14 +1803,12 @@ class MainActivity : AppCompatActivity() {
         row("GRID", { OverlayView.GRID_NAMES[gridMode] }) {
             gridMode = (gridMode + 1) % OverlayView.GRID_NAMES.size; if (!cleanUi) b.overlay.grid = gridMode; updateChips()
         }
-        row("LEVEL", { onOff(levelOn) }) { levelOn = !levelOn; b.overlay.levelOn = levelOn && !cleanUi }
-        row("HISTOGRAM", { onOff(histOn) }) {
-            histOn = !histOn
-            b.histogram.visibility = if (histOn) View.VISIBLE else View.INVISIBLE
-        }
+        switchRow("LEVEL", { levelOn }) { levelOn = !levelOn; b.overlay.levelOn = levelOn && !cleanUi }
+        switchRow("HISTOGRAM", { histOn }) { setHistOn(!histOn) }
         row("FOCUS PEAKING", { listOf("MANUAL FOCUS", "ALWAYS", "OFF")[peakMode] }) { peakMode = (peakMode + 1) % 3; updatePeaking() }
-        row("ZEBRA STRIPES", { onOff(zebraOn) }) { zebraOn = !zebraOn; b.cameraView.setZebra(zebraOn) }
-        row("SHUTTER SOUND", { onOff(soundOn) }) { soundOn = !soundOn }
+        switchRow("ZEBRA STRIPES", { zebraOn }) { zebraOn = !zebraOn; b.cameraView.setZebra(zebraOn) }
+        switchRow("SHUTTER SOUND", { soundOn }) { soundOn = !soundOn }
+        switchRow("CLEAN VIEW", { cleanUi }) { setCleanUi(!cleanUi) }
         row("VOLUME KEYS", { listOf("SHUTTER", "ZOOM", "VOLUME")[volumeAction] }) { volumeAction = (volumeAction + 1) % 3 }
         row("IMPORT .CUBE LUT", { "+" }) { dialog.dismiss(); launchImport() }
         if (BuildConfig.SHOW_DONATE) {
@@ -2134,7 +2172,7 @@ class MainActivity : AppCompatActivity() {
         }
         fun text(t: String, size: Float, alpha: Int, bold: Boolean = false) = TextView(this).apply {
             text = t; textSize = size; setTextColor(Color.argb(alpha, 255, 255, 255))
-            typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+            typeface = if (bold) AppFonts.medium(context) else AppFonts.regular(context)
             letterSpacing = if (bold) 0.2f else 0.04f
             setPadding((4 * d).toInt(), 0, (4 * d).toInt(), (10 * d).toInt())
         }
@@ -2154,21 +2192,18 @@ class MainActivity : AppCompatActivity() {
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = getDrawable(R.drawable.card_bg)
-                setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (50 * d).toInt()).apply {
-                    bottomMargin = (8 * d).toInt()
-                }
+                setPadding((6 * d).toInt(), 0, (6 * d).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (52 * d).toInt())
                 isClickable = true; isFocusable = true
             }
             val l = TextView(this).apply {
-                text = label; setTextColor(Color.argb(210, 255, 255, 255)); textSize = 12f
-                typeface = Typeface.create("sans-serif", Typeface.NORMAL); letterSpacing = 0.1f
+                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 11.5f
+                typeface = AppFonts.light(context); letterSpacing = 0.08f
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val v = TextView(this).apply {
                 text = value(); setTextColor(yellow); textSize = 12f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.08f
+                typeface = AppFonts.medium(context); letterSpacing = 0.08f
             }
             r.addView(l); r.addView(v)
             refresh.add { v.text = value() }
@@ -2178,7 +2213,32 @@ class MainActivity : AppCompatActivity() {
             }
             list.addView(r)
         }
-        row("MULTIPLE EXPOSURE", { if (meOn) "ON" else "OFF" }) {
+        fun switchRow(label: String, checked: () -> Boolean, onToggle: () -> Unit) {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((6 * d).toInt(), 0, (2 * d).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (56 * d).toInt())
+            }
+            val l = TextView(this).apply {
+                text = label; setTextColor(Color.argb(235, 242, 239, 233)); textSize = 11.5f
+                typeface = AppFonts.light(context); letterSpacing = 0.08f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val sw = MatteSwitch(this).apply {
+                contentDescription = label
+                setChecked(checked(), animate = false)
+                onToggle = { onToggle(); post { setChecked(checked()) } }
+            }
+            refresh.add { sw.setChecked(checked()) }
+            r.addView(l); r.addView(sw)
+            list.addView(r)
+            list.addView(View(this@MainActivity).apply {
+                setBackgroundColor(Color.argb(18, 255, 255, 255))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+            })
+        }
+        switchRow("MULTIPLE EXPOSURE", { meOn }) {
             if (meOn && (meSession?.count ?: 0) > 0) {
                 dialog.dismiss()
                 confirmDiscardMe { meOn = false; apply() }
@@ -2214,13 +2274,13 @@ class MainActivity : AppCompatActivity() {
             meTarget = if (meTarget >= 9) min else maxOf(min, meTarget + 1)
             apply()
         }
-        row("B&W BASE", { if (meParams.monoBase) "ON" else "OFF" }) {
+        switchRow("B&W BASE", { meParams.monoBase }) {
             meParams = meParams.copy(monoBase = !meParams.monoBase); apply()
         }
         row("AUTO EXPOSURES", { val v = meAutoSecs[meAutoIdx]; if (v <= 0f) "OFF" else "EVERY ${if (v < 1f) "½" else v.toInt().toString()} S" }) {
             meAutoIdx = (meAutoIdx + 1) % meAutoSecs.size; apply()
         }
-        row("REVIEW BEFORE SAVING", { if (meReviewOn) "ON" else "OFF" }) {
+        switchRow("REVIEW BEFORE SAVING", { meReviewOn }) {
             meReviewOn = !meReviewOn
             if ((meSession?.count ?: 0) == 0) { meSession?.discard(); meSession = null }
             apply()

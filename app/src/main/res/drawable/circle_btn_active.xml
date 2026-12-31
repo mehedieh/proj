@@ -1,2 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item><shape android:shape="oval"><gradient android:angle="270" android:startColor="#FF8A6D2F" android:endColor="#FF4A3A18" /></shape></item><item android:top="1dp"><shape android:shape="oval"><gradient android:type="radial" android:gradientRadius="78%" android:centerX="0.38" android:centerY="0.28" android:startColor="#FFF6E3B0" android:centerColor="#FFE9CE8C" android:endColor="#FFD9B96E" /></shape></item></layer-list>
+<!-- Matte monochrome active circle: tonal graphite. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <gradient android:angle="270" android:startColor="#FF383838" android:endColor="#FF282828" />
+    <stroke android:width="1dp" android:color="#FF4A4A4A" />
+</shape>

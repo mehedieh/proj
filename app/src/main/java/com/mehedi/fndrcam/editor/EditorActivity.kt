@@ -634,7 +634,7 @@ class EditorActivity : AppCompatActivity() {
     internal fun header(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = MatteTokens.TYPE_LABEL
-        typeface = MatteTokens.typefaceMedium
+        typeface = MatteTokens.typefaceMedium(this@EditorActivity)
         setTextColor(MatteTokens.white(MatteTokens.SECONDARY_ALPHA))
         setPadding(0, dp(14), 0, dp(2))
     }
@@ -882,7 +882,7 @@ class EditorActivity : AppCompatActivity() {
             row.addView(icon)
             val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
             texts.addView(TextView(this).apply {
-                text = t.title; textSize = MatteTokens.TYPE_BODY + 1; typeface = MatteTokens.typefaceMedium
+                text = t.title; textSize = MatteTokens.TYPE_BODY + 1; typeface = MatteTokens.typefaceMedium(this@EditorActivity)
                 setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA))
             })
             texts.addView(TextView(this).apply {

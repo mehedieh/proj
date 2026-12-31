@@ -1,3 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Recessed matte well: dark top inner shadow, faint bottom highlight. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item><shape android:shape="rectangle"><corners android:radius="20dp" /><gradient android:angle="270" android:startColor="#FF1F1F1F" android:endColor="#FF232323" /></shape></item><item android:bottom="1dp"><shape android:shape="rectangle"><corners android:radius="20dp" /><gradient android:angle="270" android:startColor="#FF0E0E0E" android:endColor="#FF141414" /></shape></item><item android:height="2dp"><shape android:shape="rectangle"><corners android:radius="20dp" /><gradient android:angle="270" android:startColor="#66000000" android:endColor="#00000000" /></shape></item></layer-list>
+<!-- Matte monochrome recessed well: solid near-black, thin border. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="20dp" />
+    <gradient android:angle="270" android:startColor="#FF0D0D0D" android:endColor="#FF191919" />
+    <stroke android:width="1dp" android:color="#FF2A2A2A" />
+</shape>

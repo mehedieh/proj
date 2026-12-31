@@ -1,16 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v8 reference palette: matte black, soft charcoal surfaces, warm off-white,
-     pale film yellow used sparingly. Names kept for compatibility. -->
+<!-- Strict matte monochromatic palette for the whole app: deep black ground,
+     solid charcoal surfaces (#141414-#1E1E1E), thin subtle borders, white active,
+     muted grey secondary. No coloured chrome accent. Names kept for compatibility;
+     legacy accent/lime/auto_green/olive names now resolve to monochrome values. -->
 <resources>
-    <color name="accent">#FFE9CE8C</color>
-    <color name="lime">#FFE9CE8C</color>
-    <color name="deck">#FF050505</color>
+    <color name="accent">#FFFFFFFF</color>
+    <color name="lime">#FFFFFFFF</color>
+    <color name="deck">#FF121212</color>
     <color name="surface">#FF171717</color>
     <color name="surface_raised">#FF1E1E1E</color>
-    <color name="olive_panel">#FF26220F</color>
-    <color name="ink">#FFEDEAE4</color>
-    <color name="ink_secondary">#FF9A968E</color>
-    <color name="needle">#FFC94F42</color>
-    <color name="auto_green">#FFE9CE8C</color>
-    <color name="text_dim">#FF9A968E</color>
+    <color name="surface_control">#FF1D1D1D</color>
+    <color name="surface_well">#FF0E0E0E</color>
+    <color name="border">#FF2E2E2E</color>
+    <color name="separator">#FF242424</color>
+    <color name="olive_panel">#FF1A1A1A</color>
+    <color name="ink">#FFF2F2F2</color>
+    <color name="ink_secondary">#FF9A9A9A</color>
+    <color name="ink_disabled">#FF5A5A5A</color>
+    <color name="on_active">#FF0A0A0A</color>
+    <color name="needle">#FFF2F2F2</color>
+    <color name="auto_green">#FFFFFFFF</color>
+    <color name="text_dim">#FF9A9A9A</color>
 </resources>

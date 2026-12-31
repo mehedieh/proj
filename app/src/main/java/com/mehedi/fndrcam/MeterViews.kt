@@ -115,7 +115,7 @@ class ExposureScaleView @JvmOverloads constructor(
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 255, 255, 255) }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(200, 255, 255, 255); textSize = 8.5f * density
-        textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        textAlign = Paint.Align.CENTER; typeface = AppFonts.regular(context)
     }
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E9CE8C") }
 

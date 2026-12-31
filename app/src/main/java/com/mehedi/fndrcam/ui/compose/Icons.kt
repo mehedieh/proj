@@ -9,13 +9,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/** Original hand-authored icons, 24dp viewport, grey stroke, amber when active via tint. */
+/** Original hand-authored icons, 24dp viewport, neutral grey stroke, white/dark via tint when active. */
 private fun icon(name: String, filled: Boolean = false, block: ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply(block).build()
 
 private fun ImageVector.Builder.stroke(block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) {
     path(fill = SolidColor(Color.Transparent), stroke = SolidColor(Color(0xFF9A9A9A)),
-        strokeLineWidth = 1.7f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+        strokeLineWidth = 1.55f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
         pathFillType = PathFillType.NonZero, pathBuilder = block)
 }
 private fun ImageVector.Builder.fill(block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit) {
@@ -30,7 +30,11 @@ object CamIcons {
         stroke { moveTo(8.6f,15.4f); curveTo(10.2f,17f,12.8f,16.8f,14.4f,15f); moveTo(14.8f,15.4f); lineTo(14.6f,12.4f); lineTo(11.7f,12.6f) }
     }
     val Grid = icon("grid", true) { for (r in 0..2) for (c in 0..2) { val x=6f+c*6f; val y=6f+r*6f; fill { moveTo(x-0.9f,y); arcTo(0.9f,0.9f,0f,false,true,x+0.9f,y); arcTo(0.9f,0.9f,0f,false,true,x-0.9f,y); close() } } }
-    val Film = icon("film", true) { fill { moveTo(6f,3.4f); lineTo(18f,3.4f); curveTo(18.9f,3.4f,19.6f,4.1f,19.6f,5f); lineTo(19.6f,19f); curveTo(19.6f,19.9f,18.9f,20.6f,18f,20.6f); lineTo(6f,20.6f); curveTo(5.1f,20.6f,4.4f,19.9f,4.4f,19f); lineTo(4.4f,5f); curveTo(4.4f,4.1f,5.1f,3.4f,6f,3.4f); close() } }
+    val Film = icon("film") {
+        stroke { moveTo(7f,4.2f); lineTo(17f,4.2f); curveTo(18f,4.2f,18.8f,5f,18.8f,6f); lineTo(18.8f,18f); curveTo(18.8f,19f,18f,19.8f,17f,19.8f); lineTo(7f,19.8f); curveTo(6f,19.8f,5.2f,19f,5.2f,18f); lineTo(5.2f,6f); curveTo(5.2f,5f,6f,4.2f,7f,4.2f); close() }
+        stroke { moveTo(8.6f,4.2f); lineTo(8.6f,19.8f); moveTo(15.4f,4.2f); lineTo(15.4f,19.8f) }
+        fill { for (y in listOf(7f,10f,13f,16f)) { moveTo(6.2f,y); arcTo(0.55f,0.55f,0f,false,true,7.3f,y); arcTo(0.55f,0.55f,0f,false,true,6.2f,y); close(); moveTo(16.7f,y); arcTo(0.55f,0.55f,0f,false,true,17.8f,y); arcTo(0.55f,0.55f,0f,false,true,16.7f,y); close() } }
+    }
     val Timer = icon("timer") {
         stroke { moveTo(9.4f,2.8f); lineTo(14.6f,2.8f); moveTo(12f,2.8f); lineTo(12f,5.4f) }
         stroke { moveTo(5f,13.4f); arcTo(7f,7f,0f,false,true,19f,13.4f); arcTo(7f,7f,0f,false,true,5f,13.4f); close(); moveTo(12f,13.4f); lineTo(12f,9.6f) }
@@ -56,4 +60,8 @@ object CamIcons {
         fill { moveTo(7f,8f); lineTo(11f,8f); lineTo(7f,12f); close() }
     }
     val Check = icon("check") { stroke { moveTo(4.5f,12.5f); lineTo(9.5f,17.5f); lineTo(19.5f,6.5f) } }
+    val Expand = icon("expand") {
+        stroke { moveTo(9f,4f); lineTo(4f,4f); lineTo(4f,9f); moveTo(15f,4f); lineTo(20f,4f); lineTo(20f,9f) }
+        stroke { moveTo(9f,20f); lineTo(4f,20f); lineTo(4f,15f); moveTo(15f,20f); lineTo(20f,20f); lineTo(20f,15f) }
+    }
 }

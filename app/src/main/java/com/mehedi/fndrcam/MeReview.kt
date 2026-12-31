@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.mehedi.fndrcam.editor.ui.EditSlider
+import com.mehedi.fndrcam.editor.ui.MatteSwitch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.atan2
@@ -70,9 +71,10 @@ class MeReview(
 
     private lateinit var maskRows: List<View>
     private val chips = HashMap<BlendMode, TextView>()
-    private lateinit var monoChip: TextView
-    private lateinit var invertChip: TextView
-    private lateinit var mirrorChip: TextView
+    private lateinit var monoChip: MatteSwitch
+    private lateinit var invertChip: MatteSwitch
+    private lateinit var mirrorChip: MatteSwitch
+    private lateinit var invertWrap: View
     private lateinit var scaleSlider: EditSlider
     private lateinit var rotSlider: EditSlider
 
@@ -169,7 +171,7 @@ class MeReview(
         text = label
         textSize = 11f
         letterSpacing = 0.12f
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = AppFonts.medium(context)
         gravity = Gravity.CENTER
         setPadding((14 * d).toInt(), 0, (14 * d).toInt(), 0)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (36 * d).toInt()).apply {
@@ -180,12 +182,15 @@ class MeReview(
         style(this, false)
     }
 
+    // Strict matte monochrome: the legacy [accent] argument is ignored; active = white,
+    // inactive = solid charcoal with a thin border. No translucency.
     private fun style(v: TextView, on: Boolean) {
         v.background = GradientDrawable().apply {
-            cornerRadius = 18 * d
-            if (on) setColor(accent) else { setColor(Color.argb(30, 255, 255, 255)); setStroke((1 * d).toInt(), Color.argb(50, 255, 255, 255)) }
+            cornerRadius = 999f * d
+            if (on) setColor(Color.WHITE)
+            else { setColor(Color.rgb(0x1A, 0x1A, 0x1A)); setStroke((1 * d).toInt(), Color.rgb(0x2A, 0x2A, 0x2A)) }
         }
-        v.setTextColor(if (on) Color.rgb(14, 14, 14) else Color.argb(225, 255, 255, 255))
+        v.setTextColor(if (on) Color.rgb(10, 10, 10) else Color.rgb(0xF2, 0xF2, 0xF2))
     }
 
     private fun slider(label: String, min: Float, max: Float, def: Float, value: Float, suffix: String, onValue: (Float) -> Unit) =
@@ -199,7 +204,7 @@ class MeReview(
     private fun build(): View {
         val root = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(Color.rgb(0x05, 0x05, 0x05))
         }
         // top bar
         val top = LinearLayout(a).apply {
@@ -209,13 +214,13 @@ class MeReview(
         }
         top.addView(TextView(a).apply {
             text = "‹  CAMERA"; textSize = 12f; letterSpacing = 0.12f; setTextColor(Color.WHITE)
-            typeface = Typeface.MONOSPACE
+            typeface = AppFonts.medium(context)
             setPadding(0, (8 * d).toInt(), (16 * d).toInt(), (8 * d).toInt())
             setOnClickListener { onClose(p); dialog.dismiss() }
         })
         top.addView(TextView(a).apply {
             text = "MULTIPLE EXPOSURE · ${s.count}"; textSize = 12f; letterSpacing = 0.12f
-            setTextColor(Color.argb(150, 255, 255, 255)); typeface = Typeface.MONOSPACE
+            setTextColor(Color.rgb(0x9A, 0x9A, 0x9A)); typeface = AppFonts.regular(context)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             gravity = Gravity.END
         })
@@ -228,7 +233,13 @@ class MeReview(
         stage.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stage.addView(TextView(a).apply {
             text = "DRAG · PINCH · TWIST TO PLACE THE SECOND EXPOSURE"
-            textSize = 9.5f; letterSpacing = 0.12f; setTextColor(Color.argb(150, 255, 255, 255)); typeface = Typeface.MONOSPACE
+            textSize = 9.5f; letterSpacing = 0.12f; setTextColor(Color.rgb(0xC8, 0xC8, 0xC8))
+            typeface = AppFonts.regular(context)
+            background = GradientDrawable().apply {
+                cornerRadius = 999f * d; setColor(Color.rgb(0x14, 0x14, 0x14))
+                setStroke((1 * d).toInt(), Color.rgb(0x2A, 0x2A, 0x2A))
+            }
+            setPadding((10 * d).toInt(), (5 * d).toInt(), (10 * d).toInt(), (5 * d).toInt())
             setShadowLayer(6f, 0f, 0f, Color.BLACK)
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = (8 * d).toInt() })
@@ -238,6 +249,7 @@ class MeReview(
         // controls
         val panel = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(0x14, 0x14, 0x14))
             setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
         }
         val modes = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
@@ -248,7 +260,8 @@ class MeReview(
         }
         panel.addView(HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(modes) })
         hint = TextView(a).apply {
-            text = p.mode.hint; textSize = 11f; setTextColor(Color.argb(150, 255, 255, 255))
+            text = p.mode.hint; textSize = 11f; setTextColor(Color.rgb(0x9A, 0x9A, 0x9A))
+            typeface = AppFonts.regular(context)
             setPadding((4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
         }
         panel.addView(hint)
@@ -264,14 +277,36 @@ class MeReview(
         panel.addView(sliders)
 
         val toggles = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, (6 * d).toInt(), 0, 0) }
-        invertChip = chip("INVERT") { set(p.copy(invert = !p.invert)) }
-        monoChip = chip("B&W BASE") { set(p.copy(monoBase = !p.monoBase)) }
-        mirrorChip = chip("MIRROR") { setFill(p.fill.copy(mirror = !p.fill.mirror)) }
-        toggles.addView(invertChip); toggles.addView(monoChip); toggles.addView(mirrorChip)
+        fun switchCol(label: String, on: Boolean, onToggle: () -> Unit): Pair<View, MatteSwitch> {
+            val sw = MatteSwitch(a).apply {
+                contentDescription = label
+                setChecked(on, animate = false)
+                this.onToggle = { onToggle() }
+            }
+            val col = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (10 * d).toInt() }
+                addView(TextView(a).apply {
+                    text = label; textSize = 9.5f; letterSpacing = 0.12f
+                    typeface = AppFonts.medium(context)
+                    setTextColor(Color.rgb(0xC8, 0xC8, 0xC8)); gravity = Gravity.CENTER
+                })
+                addView(sw)
+            }
+            return col to sw
+        }
+        val (invertCol, invertSw) = switchCol("INVERT", p.invert) { set(p.copy(invert = !p.invert)) }
+        val (monoCol, monoSw) = switchCol("B&W BASE", p.monoBase) { set(p.copy(monoBase = !p.monoBase)) }
+        val (mirrorCol, mirrorSw) = switchCol("MIRROR", p.fill.mirror) { setFill(p.fill.copy(mirror = !p.fill.mirror)) }
+        invertChip = invertSw; monoChip = monoSw; mirrorChip = mirrorSw; invertWrap = invertCol
+        toggles.addView(invertCol); toggles.addView(monoCol); toggles.addView(mirrorCol)
         if (s.count >= 2) toggles.addView(chip("SWAP") { s.swapFirstTwo { load() } })
         toggles.addView(chip("RESET") { setFill(FillTransform()) })
         panel.addView(HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(toggles) })
-        maskRows = listOf(thr, soft, invertChip)
+        maskRows = listOf(thr, soft, invertWrap)
 
         val scroll = ScrollView(a).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (a.resources.displayMetrics.heightPixels * 0.36f).toInt())
@@ -280,12 +315,16 @@ class MeReview(
         root.addView(scroll)
 
         // actions
+        root.addView(View(a).apply { setBackgroundColor(Color.rgb(0x24, 0x24, 0x24)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * d).toInt()))
         val bar = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (16 * d).toInt())
+            setBackgroundColor(Color.rgb(0x14, 0x14, 0x14))
+            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (16 * d).toInt())
         }
         fun button(t: String, primary: Boolean, weight: Float, click: () -> Unit) = TextView(a).apply {
-            text = t; textSize = 13f; letterSpacing = 0.12f; gravity = Gravity.CENTER; typeface = Typeface.MONOSPACE
+            text = t; textSize = 13f; letterSpacing = 0.12f; gravity = Gravity.CENTER
+            typeface = AppFonts.medium(context)
             layoutParams = LinearLayout.LayoutParams(0, (50 * d).toInt(), weight).apply { marginEnd = (8 * d).toInt() }
             style(this, primary)
             setOnClickListener { click() }
@@ -304,9 +343,9 @@ class MeReview(
         for ((m, c) in chips) style(c, m == p.mode)
         val mask = p.mode == BlendMode.MASK
         for (v in maskRows) v.visibility = if (mask) View.VISIBLE else View.GONE
-        style(invertChip, p.invert)
-        style(monoChip, p.monoBase)
-        style(mirrorChip, p.fill.mirror)
+        invertChip.setChecked(p.invert)
+        monoChip.setChecked(p.monoBase)
+        mirrorChip.setChecked(p.fill.mirror)
     }
 
     // ---------- gestures: drag = move, pinch = scale, twist = rotate ----------

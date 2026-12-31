@@ -26,9 +26,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="CANCEL"
-            android:textColor="#EDEAE4"
-            android:textSize="14sp"
-            android:fontFamily="sans-serif"
+            android:textColor="#FFC8C8C8"
+            android:textSize="13sp"
+            android:fontFamily="@font/inter_medium"
             android:padding="18dp"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintStart_toStartOf="parent" />
@@ -38,9 +38,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="CROP &amp; ROTATE"
-            android:textColor="#B3FFFFFF"
-            android:textSize="13sp"
-            android:fontFamily="sans-serif"
+            android:textColor="#FFF2F2F2"
+            android:textSize="12sp"
+            android:fontFamily="@font/inter_medium"
             android:letterSpacing="0.12"
             android:paddingVertical="18dp"
             app:layout_constraintTop_toTopOf="parent"
@@ -52,10 +52,16 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="SAVE"
-            android:textColor="#E9CE8C"
-            android:textSize="14sp"
-            android:fontFamily="sans-serif"
-            android:padding="18dp"
+            android:background="@drawable/pill_btn_accent"
+            android:textColor="#FF0A0A0A"
+            android:textSize="13sp"
+            android:fontFamily="@font/inter_medium"
+            android:gravity="center"
+            android:minWidth="76dp"
+            android:minHeight="40dp"
+            android:layout_marginEnd="12dp"
+            android:layout_marginTop="8dp"
+            android:paddingHorizontal="16dp"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintEnd_toEndOf="parent" />
     </androidx.constraintlayout.widget.ConstraintLayout>
@@ -65,7 +71,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
+        android:background="#FF141414"
         android:paddingHorizontal="12dp"
+        android:paddingTop="8dp"
         android:paddingBottom="10dp"
         app:layout_constraintBottom_toBottomOf="parent">
 
@@ -81,9 +89,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="STRAIGHTEN"
-                android:textColor="#B3FFFFFF"
+                android:textColor="#FF9A9A9A"
                 android:textSize="11sp"
-                android:fontFamily="sans-serif"
+                android:fontFamily="@font/inter"
                 android:letterSpacing="0.1" />
 
             <SeekBar
@@ -105,9 +113,9 @@
                 android:layout_height="wrap_content"
                 android:gravity="end"
                 android:text="0.0°"
-                android:textColor="#E9CE8C"
+                android:textColor="#FFFFFFFF"
                 android:textSize="13sp"
-                android:fontFamily="sans-serif" />
+                android:fontFamily="@font/inter_medium" />
         </LinearLayout>
 
         <!-- rotate / flip / undo / reset -->
@@ -117,16 +125,16 @@
             android:orientation="horizontal"
             android:gravity="center">
 
-            <TextView android:id="@+id/rotateLeft" style="@style/AspectChip" android:text="90°" android:drawableStart="@drawable/ic_rotate_left" android:drawableTint="#FFEDEAE4" android:drawablePadding="5dp"
+            <TextView android:id="@+id/rotateLeft" style="@style/AspectChip" android:text="90°" android:drawableStart="@drawable/ic_rotate_left" android:drawableTint="#FFF2F2F2" android:drawablePadding="5dp"
                 android:minHeight="48dp" android:gravity="center"
                 android:contentDescription="Rotate 90 degrees left" />
-            <TextView android:id="@+id/rotateRight" style="@style/AspectChip" android:text="90°" android:drawableStart="@drawable/ic_rotate_right" android:drawableTint="#FFEDEAE4" android:drawablePadding="5dp"
+            <TextView android:id="@+id/rotateRight" style="@style/AspectChip" android:text="90°" android:drawableStart="@drawable/ic_rotate_right" android:drawableTint="#FFF2F2F2" android:drawablePadding="5dp"
                 android:minHeight="48dp" android:gravity="center"
                 android:contentDescription="Rotate 90 degrees right" />
-            <TextView android:id="@+id/flipHorizontal" style="@style/AspectChip" android:text="H" android:drawableStart="@drawable/ic_flip_h" android:drawableTint="#FFEDEAE4" android:drawablePadding="5dp"
+            <TextView android:id="@+id/flipHorizontal" style="@style/AspectChip" android:text="H" android:drawableStart="@drawable/ic_flip_h" android:drawableTint="#FFF2F2F2" android:drawablePadding="5dp"
                 android:minHeight="48dp" android:gravity="center"
                 android:contentDescription="Flip horizontally" />
-            <TextView android:id="@+id/flipVertical" style="@style/AspectChip" android:text="V" android:drawableStart="@drawable/ic_flip_v" android:drawableTint="#FFEDEAE4" android:drawablePadding="5dp"
+            <TextView android:id="@+id/flipVertical" style="@style/AspectChip" android:text="V" android:drawableStart="@drawable/ic_flip_v" android:drawableTint="#FFF2F2F2" android:drawablePadding="5dp"
                 android:minHeight="48dp" android:gravity="center"
                 android:contentDescription="Flip vertically" />
             <TextView android:id="@+id/undoButton" style="@style/AspectChip" android:text="UNDO"

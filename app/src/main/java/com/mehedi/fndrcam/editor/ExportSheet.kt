@@ -1,15 +1,17 @@
 package com.mehedi.fndrcam.editor
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
-import com.google.android.material.snackbar.Snackbar
 import com.mehedi.fndrcam.LutLibrary
 import com.mehedi.fndrcam.PhotoProcessor
 import com.mehedi.fndrcam.R
@@ -47,8 +49,12 @@ class ExportSheet(private val a: EditorActivity) {
         seg("Metadata", "meta", listOf("Keep", "Keep, no location", "Strip all"), 1)
         seg("File name", "name", listOf("Name_edit", "CKMRA_date"), 0)
 
+        // matte progress: white fill on a solid charcoal groove (slider_track drawable)
         val bar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000; visibility = View.GONE
+            progressDrawable = ContextCompat.getDrawable(a, R.drawable.slider_track)
+            progressTintList = ColorStateList.valueOf(Color.WHITE)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.rgb(0x1E, 0x1E, 0x1E))
         }
         col.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(24)).apply { topMargin = a.dp(14) })
         val status = Sheets.body(a, "Original stays untouched; a new copy is saved to Pictures/CKMRA. DNG = 16-bit linear raw file with your edits applied (about 6 bytes per pixel).")
@@ -77,9 +83,9 @@ class ExportSheet(private val a: EditorActivity) {
                         dialog.setCancelable(true)
                         if (uri != null) {
                             dialog.dismiss()
-                            Snackbar.make(a.b.root, "Saved to Pictures/CKMRA", Snackbar.LENGTH_LONG)
+                            Sheets.snackbar(a.b.root, "Saved to Pictures/CKMRA", long = true, action = "Share") { share(uri) }
                                 .apply { if (!a.isWide) setAnchorView(a.b.bottomArea) }   // above the panel, never under it
-                                .setAction("Share") { share(uri) }.show()
+                                .show()
                         } else {
                             go.isEnabled = true; go.alpha = 1f
                             bar.visibility = View.GONE
@@ -88,7 +94,10 @@ class ExportSheet(private val a: EditorActivity) {
                     }
                 })
         }
-        row.addView(go); row.addView(View(a), LinearLayout.LayoutParams(a.dp(8), 1)); row.addView(cancel)
+        (go as? com.mehedi.fndrcam.editor.ui.MattePill)?.isPrimary = true
+        row.addView(go, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(View(a), LinearLayout.LayoutParams(a.dp(8), 1))
+        row.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(row)
         dialog.show()
     }

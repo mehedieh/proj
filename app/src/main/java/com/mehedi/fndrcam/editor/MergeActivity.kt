@@ -1,5 +1,7 @@
 package com.mehedi.fndrcam.editor
 
+import com.mehedi.fndrcam.AppFonts
+
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -135,22 +137,22 @@ class MergeActivity : AppCompatActivity() {
     override fun onDestroy() { io.shutdownNow(); super.onDestroy() }
 
     private fun text(t: String, size: Float) = TextView(this).apply {
-        text = t; textSize = size; typeface = Typeface.MONOSPACE; setTextColor(Color.WHITE)
+        text = t; textSize = size; typeface = AppFonts.semiBold(context); setTextColor(Color.WHITE)
     }
 
     private fun pill(t: String, accent: Boolean = false, click: () -> Unit) = TextView(this).apply {
-        text = t; textSize = 12f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); gravity = Gravity.CENTER
-        setTextColor(if (accent) Color.parseColor("#E9CE8C") else Color.WHITE)
+        text = t; textSize = 12f; typeface = AppFonts.bold(context); gravity = Gravity.CENTER
+        setTextColor(if (accent) Color.rgb(0x0A, 0x0A, 0x0A) else Color.WHITE)
         setBackgroundResource(if (accent) R.drawable.pill_btn_accent else R.drawable.pill_btn)
         isClickable = true; isFocusable = true
         setOnClickListener { if (!busy) click() }
     }
 
     private fun refresh() {
-        modeHdr.setBackgroundResource(if (mode == 0) R.drawable.pill_btn_accent else R.drawable.pill_btn)
-        modePano.setBackgroundResource(if (mode == 1) R.drawable.pill_btn_accent else R.drawable.pill_btn)
-        modeHdr.setTextColor(if (mode == 0) Color.parseColor("#E9CE8C") else Color.WHITE)
-        modePano.setTextColor(if (mode == 1) Color.parseColor("#E9CE8C") else Color.WHITE)
+        modeHdr.setBackgroundResource(if (mode == 0) R.drawable.seg_active else R.drawable.pill_btn)
+        modePano.setBackgroundResource(if (mode == 1) R.drawable.seg_active else R.drawable.pill_btn)
+        modeHdr.setTextColor(if (mode == 0) Color.WHITE else Color.rgb(0xC8, 0xC8, 0xC8))
+        modePano.setTextColor(if (mode == 1) Color.WHITE else Color.rgb(0xC8, 0xC8, 0xC8))
         about.text = if (mode == 0)
             "HDR: pick 2–5 photos of the same scene at different exposures (hold the phone steady). They are aligned and blended so both shadows and highlights keep detail."
         else

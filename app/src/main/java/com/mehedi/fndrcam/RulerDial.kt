@@ -76,9 +76,9 @@ class RulerDial @JvmOverloads constructor(
     var mono = false
         set(value) {
             field = value
-            val tf = if (value) Typeface.MONOSPACE else Typeface.create("sans-serif", Typeface.NORMAL)
+            val tf = if (value) AppFonts.semiBold(context) else AppFonts.regular(context)
             labelPaint.typeface = tf
-            readoutPaint.typeface = if (value) Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL) else Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            readoutPaint.typeface = if (value) AppFonts.semiBold(context) else AppFonts.medium(context)
             readoutPaint.letterSpacing = if (value) 0f else 0.08f
             invalidate()
         }
@@ -97,11 +97,11 @@ class RulerDial @JvmOverloads constructor(
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#B8B3AA"); textSize = 9f * density; textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL); letterSpacing = 0.04f
+        typeface = AppFonts.regular(context); letterSpacing = 0.04f
     }
     private val readoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#EDEAE4"); textSize = 14f * density; textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.04f
+        typeface = AppFonts.semiBold(context); letterSpacing = 0.04f; fontFeatureSettings = "tnum"
     }
 
     fun setItems(count: Int, index: Int, labelOf: (Int) -> String, majorOf: (Int) -> String?) {

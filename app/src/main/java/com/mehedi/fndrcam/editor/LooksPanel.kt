@@ -5,14 +5,12 @@ import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import com.mehedi.fndrcam.Look
 import com.mehedi.fndrcam.LutLibrary
 import com.mehedi.fndrcam.LutTable
@@ -154,12 +152,10 @@ class LooksPanel(private val a: EditorActivity) {
      * of a filter (they depend on position); save a preset to keep those too.
      */
     fun saveAsFilter() {
-        val input = EditText(a).apply { hint = "Filter name"; setSingleLine() }
-        AlertDialog.Builder(a).setTitle("Save edit as filter")
-            .setMessage("Colour and tone become a filter you can use on any photo. Sharpening, grain, vignette and masks aren't included (use a preset for those).")
-            .setView(input)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
+        val input = Sheets.input(a, "Filter name")
+        Sheets.alert(a, "Save edit as filter",
+            message = "Colour and tone become a filter you can use on any photo. Sharpening, grain, vignette and masks aren't included (use a preset for those).",
+            input = input, positive = "Save") {
                 val name = input.text.toString().trim().ifEmpty { "My filter" }
                 val st = a.state
                 val src = a.looks.firstOrNull { it.id == st.lookId }?.source
@@ -180,7 +176,7 @@ class LooksPanel(private val a: EditorActivity) {
                         a.runOnUiThread { a.toast("Couldn't save the filter") }
                     }
                 }
-            }.show()
+        }
     }
 
     private fun card(look: Look, selected: Boolean, fav: Boolean): View {
@@ -189,7 +185,8 @@ class LooksPanel(private val a: EditorActivity) {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(6))
-            background = MatteDrawable(a, MatteDrawable.ROUNDED).apply { selectedFill = selected }
+            // solid charcoal card; selected = white ring (thumbnail keeps its LUT colours)
+            background = MatteDrawable(a, MatteDrawable.ROUNDED).apply { selectedRing = selected }
             contentDescription = look.name + (if (selected) ", applied" else "") + (if (fav) ", favourite" else "")
             isClickable = true
             setOnClickListener {
@@ -209,9 +206,9 @@ class LooksPanel(private val a: EditorActivity) {
         box.addView(TextView(a).apply {
             text = (if (fav) "★ " else "") + look.short
             textSize = MatteTokens.TYPE_CAPTION
-            typeface = MatteTokens.typefaceMedium
+            typeface = MatteTokens.typefaceMedium(a)
             maxLines = 1
-            setTextColor(if (selected) MatteTokens.ink(0.9f) else MatteTokens.white(MatteTokens.CONTENT_ALPHA))
+            setTextColor(MatteTokens.white(if (selected) 1f else MatteTokens.CONTENT_ALPHA))
             setPadding(0, a.dp(4), 0, 0)
         })
         return box.also {
@@ -250,18 +247,15 @@ class LooksPanel(private val a: EditorActivity) {
             exportCube.launch(look.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_') + ".cube")
         })
         if (look.custom) items.add("Delete" to {
-            AlertDialog.Builder(a).setTitle("Delete ${look.name}?")
-                .setMessage("Photos that use it will show without this look.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete") { _, _ ->
-                    LutLibrary.delete(a, look)
-                    a.looks = LutLibrary.all(a)
-                    if (a.state.lookId == look.id) a.replaceState(a.state.copy(lookId = null), "Look: none") else a.showCategory(3)
-                }.show()
+            Sheets.alert(a, "Delete ${look.name}?",
+                message = "Photos that use it will show without this look.",
+                positive = "Delete") {
+                LutLibrary.delete(a, look)
+                a.looks = LutLibrary.all(a)
+                if (a.state.lookId == look.id) a.replaceState(a.state.copy(lookId = null), "Look: none") else a.showCategory(3)
+            }
         })
-        AlertDialog.Builder(a).setTitle(look.name)
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
-            .show()
+        Sheets.alert(a, look.name, items = items.map { it.first }, onItem = { i -> items[i].second() }, negative = null)
     }
 
     // ---------- Presets ----------
@@ -284,7 +278,7 @@ class LooksPanel(private val a: EditorActivity) {
             }
             val star = ImageView(a).apply {
                 setImageResource(if (p.favorite) R.drawable.ic_e_star_filled else R.drawable.ic_e_star)
-                imageTintList = android.content.res.ColorStateList.valueOf(if (p.favorite) MatteTokens.accent else MatteTokens.white(0.5f))
+                imageTintList = android.content.res.ColorStateList.valueOf(if (p.favorite) android.graphics.Color.WHITE else MatteTokens.white(0.5f))
                 contentDescription = if (p.favorite) "Unfavourite" else "Favourite"
                 setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
                 setOnClickListener {
@@ -295,12 +289,13 @@ class LooksPanel(private val a: EditorActivity) {
             row.addView(star, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
             val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             t.addView(TextView(a).apply {
-                text = p.name; textSize = MatteTokens.TYPE_BODY + 1; typeface = MatteTokens.typefaceMedium
+                text = p.name; textSize = MatteTokens.TYPE_BODY + 1; typeface = MatteTokens.typefaceMedium(a)
                 setTextColor(MatteTokens.white(MatteTokens.CONTENT_ALPHA))
             })
             t.addView(Sheets.body(a, (if (p.builtIn) "Built in · " else "") + p.groups.joinToString(", ") { it.label }))
             row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             col.addView(row)
+            col.addView(Sheets.separator(a))
         }
         col.addView(Sheets.body(a, "Long-press a preset to rename, move or delete it").apply { setPadding(0, a.dp(6), 0, a.dp(8)) })
         col.addView(Sheets.pill(a, R.drawable.ic_e_star, "Save current edit as preset") { savePreset(list) },
@@ -315,19 +310,17 @@ class LooksPanel(private val a: EditorActivity) {
     }
 
     private fun savePreset(list: List<Preset>) {
-        val input = EditText(a).apply { hint = "Preset name"; setSingleLine() }
-        AlertDialog.Builder(a).setTitle("Save preset").setView(input)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Next") { _, _ ->
-                val name = input.text.toString().trim().ifEmpty { "Preset ${list.size + 1}" }
-                a.pickGroups("Include which edits?") { groups ->
-                    if (groups.isEmpty()) return@pickGroups
-                    val p = Preset("preset:" + System.currentTimeMillis(), name, a.state.onlyGroups(groups), groups)
-                    a.store.savePresets(list + p)
-                    a.toast("Saved $name")
-                    a.showCategory(3)
-                }
-            }.show()
+        val input = Sheets.input(a, "Preset name")
+        Sheets.alert(a, "Save preset", input = input, positive = "Next") {
+            val name = input.text.toString().trim().ifEmpty { "Preset ${list.size + 1}" }
+            a.pickGroups("Include which edits?") { groups ->
+                if (groups.isEmpty()) return@pickGroups
+                val p = Preset("preset:" + System.currentTimeMillis(), name, a.state.onlyGroups(groups), groups)
+                a.store.savePresets(list + p)
+                a.toast("Saved $name")
+                a.showCategory(3)
+            }
+        }
     }
 
     private fun presetMenu(p: Preset, list: List<Preset>) {
@@ -337,16 +330,15 @@ class LooksPanel(private val a: EditorActivity) {
         if (i < list.size - 1) items.add("Move down" to { a.store.savePresets(list.toMutableList().apply { add(i + 1, removeAt(i)) }); a.showCategory(3) })
         if (!p.builtIn) {
             items.add("Rename" to {
-                val input = EditText(a).apply { setText(p.name); setSingleLine() }
-                AlertDialog.Builder(a).setTitle("Rename").setView(input).setNegativeButton("Cancel", null)
-                    .setPositiveButton("OK") { _, _ ->
-                        val n = input.text.toString().trim()
-                        if (n.isNotEmpty()) { a.store.savePresets(list.map { if (it.id == p.id) it.copy(name = n) else it }); a.showCategory(3) }
-                    }.show()
+                val input = Sheets.input(a, "Preset name", p.name)
+                Sheets.alert(a, "Rename", input = input, positive = "OK") {
+                    val n = input.text.toString().trim()
+                    if (n.isNotEmpty()) { a.store.savePresets(list.map { if (it.id == p.id) it.copy(name = n) else it }); a.showCategory(3) }
+                }
             })
             items.add("Delete" to { a.store.savePresets(list.filter { it.id != p.id }); a.showCategory(3) })
         }
         if (items.isEmpty()) return
-        AlertDialog.Builder(a).setTitle(p.name).setItems(items.map { it.first }.toTypedArray()) { _, k -> items[k].second() }.show()
+        Sheets.alert(a, p.name, items = items.map { it.first }, onItem = { k -> items[k].second() }, negative = null)
     }
 }

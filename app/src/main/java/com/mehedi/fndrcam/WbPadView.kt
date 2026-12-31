@@ -58,19 +58,19 @@ class WbPadView @JvmOverloads constructor(
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = pale; textSize = 13f * density
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = AppFonts.medium(context)
     }
     private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(165, 233, 206, 140); textSize = 10.5f * density
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        typeface = AppFonts.regular(context)
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = pale; textSize = 24f * density; textAlign = Paint.Align.RIGHT
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        typeface = AppFonts.semiBold(context); fontFeatureSettings = "tnum"
     }
     private val endPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(140, 233, 206, 140); textSize = 9.5f * density
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        typeface = AppFonts.regular(context)
     }
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {

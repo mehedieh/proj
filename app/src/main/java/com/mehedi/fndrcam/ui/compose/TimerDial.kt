@@ -41,7 +41,7 @@ enum class DialParam { EV, WB }
 val TIMER_STEPS = listOf(0, 3, 5, 10)
 
 /**
- * Self-timer: collapsed glass squircle showing the selected time; expanded (1.15x, morphing
+ * Self-timer: collapsed matte circle showing the selected time; expanded (1.15x, morphing
  * size) it becomes a vertical roll wheel OFF/3s/5s/10s with fling, snap and haptic ticks.
  * Expansion state is owned by CameraControls (one expanded control at a time).
  */
@@ -73,14 +73,14 @@ fun TimerControl(
         if (expanded) 1.15f else 1f, spring(dampingRatio = 0.62f, stiffness = 380f), label = "timerExpand"
     )
     val wheelH by animateFloatAsState(
-        if (expanded) 176f else 64f, spring(dampingRatio = 0.72f, stiffness = 380f), label = "timerWheelH"
+        if (expanded) 176f else 56f, spring(dampingRatio = 0.72f, stiffness = 380f), label = "timerWheelH"
     )
     val scope = rememberCoroutineScope()
-    Box(modifier.size(64.dp).zIndex(if (expanded) 30f else 1f), contentAlignment = Alignment.Center) {
-        LiquidGlassSurface(
+    Box(modifier.size(56.dp).zIndex(if (expanded) 30f else 1f), contentAlignment = Alignment.Center) {
+        MatteSurface(
             Modifier
                 .offset(y = if (expanded) (-56).dp else 0.dp)
-                .size(width = 84.dp, height = wheelH.dp)
+                .size(width = if (expanded) 84.dp else 56.dp, height = wheelH.dp)
                 .graphicsLayer { scaleX = expandScale; scaleY = expandScale }
                 .pointerInput(expanded) {
                     if (!expanded) return@pointerInput
@@ -119,16 +119,15 @@ fun TimerControl(
                         }
                     }
                 },
-            RoundedCornerShape(if (expanded) 28.dp else 18.dp),
-            selected = seconds > 0,
+            if (expanded) RoundedCornerShape(28.dp) else CircleShape,
             onClick = if (expanded) null else onToggleExpand,
             contentDescription = "Self-timer"
         ) {
             if (!expanded) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(CamIcons.Timer, null, Modifier.size(24.dp),
-                        tint = if (seconds > 0) CamTokens.Accent else Color.White)
-                    if (seconds > 0) Text("${seconds}s", color = CamTokens.Accent, fontSize = 10.sp)
+                    Icon(CamIcons.Timer, null, Modifier.size(22.dp),
+                        tint = if (seconds > 0) CamTokens.Ink else CamTokens.Icon)
+                    if (seconds > 0) Text("${seconds}s", color = CamTokens.Ink, fontSize = 10.sp)
                 }
             } else {
                 Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
@@ -152,15 +151,15 @@ fun TimerControl(
                         ) {
                             Text(
                                 if (sec == 0) "OFF" else "${sec}s",
-                                color = if (selected) CamTokens.Accent else Color.White.copy(alpha = 0.75f),
+                                color = if (selected) CamTokens.Ink else CamTokens.Muted,
                                 fontSize = if (selected) 19.sp else 15.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Light
                             )
                         }
                     }
                     // selection band
                     Box(Modifier.fillMaxWidth().height(44.dp)
-                        .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(14.dp)))
+                        .background(CamTokens.SurfaceAlt, RoundedCornerShape(14.dp)))
                 }
             }
         }
@@ -168,9 +167,9 @@ fun TimerControl(
 }
 
 /**
- * Right rotary dial (E / WB / AUTO). Collapsed: partly off-screen glass disc.
+ * Right rotary dial (E / WB / AUTO). Collapsed: partly off-screen matte disc.
  * Expanded: 1.3x morph, turns by circular or vertical drag with fling/snap/haptics.
- * Tapping E or WB selects the adjusted setting; AUTO resets it (yellow when active).
+ * Tapping E or WB selects the adjusted setting; AUTO resets it (recessed graphite tag when active).
  */
 @Composable
 fun ExposureDial(
@@ -194,7 +193,7 @@ fun ExposureDial(
         if (expanded) 1.3f else 1f, spring(dampingRatio = 0.62f, stiffness = 380f), label = "dialExpand"
     )
     val discDp by animateFloatAsState(
-        if (expanded) 150f else 126f, spring(dampingRatio = 0.72f, stiffness = 380f), label = "dialSize"
+        if (expanded) 144f else 112f, spring(dampingRatio = 0.72f, stiffness = 380f), label = "dialSize"
     )
 
     fun applyDegrees(deg: Float) {
@@ -209,7 +208,7 @@ fun ExposureDial(
         scope.launch { rotation.snapTo(rotation.value + deg) }
     }
 
-    Box(modifier.width(64.dp).height(96.dp).zIndex(if (expanded) 30f else 1f),
+    Box(modifier.width(56.dp).height(88.dp).zIndex(if (expanded) 30f else 1f),
         contentAlignment = Alignment.CenterStart) {
         // marker triangle
         Canvas(Modifier.size(10.dp)) {
@@ -219,9 +218,9 @@ fun ExposureDial(
             }
             drawPath(p, Color.White)
         }
-        LiquidGlassSurface(
+        MatteSurface(
             Modifier
-                .offset(x = if (expanded) 6.dp else 30.dp, y = if (expanded) (-27).dp else 0.dp)
+                .offset(x = if (expanded) (-4).dp else 24.dp, y = if (expanded) (-28).dp else 0.dp)
                 .size(discDp.dp)
                 .graphicsLayer { scaleX = expandScale; scaleY = expandScale }
                 .pointerInput(expanded, param) {
@@ -282,20 +281,20 @@ fun ExposureDial(
                 for (i in 0 until 72) {
                     val a = Math.toRadians((i * 5f + rotation.value).toDouble())
                     val inner = r - 6.dp.toPx(); val outer = r - 1.5.dp.toPx()
-                    drawLine(Color.White.copy(alpha = 0.28f),
+                    drawLine(Color(0xFF4A4A4A),
                         Offset(c.x + inner * cos(a).toFloat(), c.y + inner * sin(a).toFloat()),
                         Offset(c.x + outer * cos(a).toFloat(), c.y + outer * sin(a).toFloat()),
-                        strokeWidth = 1.6.dp.toPx())
+                        strokeWidth = 1.2.dp.toPx())
                 }
-                drawCircle(Color.White.copy(alpha = 0.14f), r - 9.dp.toPx(), c, style = Stroke(1.dp.toPx()))
-                drawCircle(Color.Black.copy(alpha = 0.22f), r * 0.44f, c)
-                drawCircle(Color.White.copy(alpha = 0.12f), r * 0.44f, c, style = Stroke(1.dp.toPx()))
+                drawCircle(CamTokens.Border, r - 9.dp.toPx(), c, style = Stroke(1.dp.toPx()))
+                drawCircle(CamTokens.SurfacePressed, r * 0.44f, c)
+                drawCircle(CamTokens.Border, r * 0.44f, c, style = Stroke(1.dp.toPx()))
             }
             // E / WB / AUTO labels along the visible arc; each is a 48dp tap target when expanded
             val labels = listOf(
-                Triple("E", -52f, param == DialParam.EV),
-                Triple("WB", -14f, param == DialParam.WB),
-                Triple("AUTO", 30f, autoActive)
+                Triple("E", 52f, param == DialParam.EV),
+                Triple("WB", 14f, param == DialParam.WB),
+                Triple("AUTO", -30f, autoActive)
             )
             labels.forEach { (text, angle, active) ->
                 val a = Math.toRadians((180f + angle).toDouble())
@@ -319,19 +318,15 @@ fun ExposureDial(
                     contentAlignment = Alignment.Center
                 ) {
                     if (text == "AUTO") {
-                        Box(Modifier.background(Color.Black.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)) {
-                            Text("AUTO", color = if (autoActive) CamTokens.Accent else Color.White.copy(alpha = 0.55f),
-                                fontSize = 9.sp, fontWeight = FontWeight.Medium)
-                        }
+                        AutoTag(active = autoActive)
                     } else {
-                        Text(text, color = if (active) CamTokens.Accent else Color.White.copy(alpha = 0.8f),
+                        Text(text, color = if (active) CamTokens.Ink else CamTokens.Muted,
                             fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
-            // centre value
-            Text(valueLabel, color = CamTokens.Accent, fontSize = if (expanded) 13.sp else 10.sp,
+            // centre value (expanded only; collapsed disc stays clean like the reference)
+            if (expanded) Text(valueLabel, color = CamTokens.Ink, fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.offset(x = (-discDp * 0.16f).dp))
         }
@@ -343,7 +338,7 @@ fun ExposureDial(
 fun ScrollWheel(onStep: (Int) -> Unit, modifier: Modifier = Modifier) {
     val haptic = LocalHapticFeedback.current
     var accum by remember { mutableFloatStateOf(0f) }
-    LiquidGlassSurface(modifier.fillMaxWidth().height(48.dp), RoundedCornerShape(CamTokens.Corner)) {
+    MatteSurface(modifier.fillMaxWidth().height(48.dp), RoundedCornerShape(CamTokens.PillCorner)) {
         Canvas(Modifier.fillMaxSize().padding(horizontal = 10.dp)
             .pointerInput(Unit) {
                 detectDragGestures(onDragEnd = { accum = 0f }) { change, drag ->
@@ -360,19 +355,25 @@ fun ScrollWheel(onStep: (Int) -> Unit, modifier: Modifier = Modifier) {
             var x = 0f
             while (x < size.width) {
                 val centre = abs(x - size.width / 2f) < step / 2
-                drawLine(if (centre) CamTokens.Accent else Color.White.copy(alpha = 0.35f),
+                drawLine(if (centre) Color.White else Color(0xFF3D3D3D),
                     Offset(x, size.height * 0.28f), Offset(x, size.height * 0.72f),
                     strokeWidth = 2.dp.toPx())
                 x += step
+            }
+            // dot grip at the wheel centre, matching the switch thumbs
+            for (row in 0 until 3) for (col in 0 until 4) {
+                drawCircle(Color(0xFFA8A8A8), 1.05.dp.toPx(),
+                    Offset(size.width / 2f + (col - 1.5f) * 7.dp.toPx(),
+                        size.height / 2f + (row - 1f) * 7.dp.toPx()))
             }
         }
     }
 }
 
-@Preview(name = "TimerDialGlass", showBackground = true, backgroundColor = 0xFF335577, widthDp = 393)
+@Preview(name = "MatteTimerDial", showBackground = true, backgroundColor = 0xFF060606, widthDp = 393)
 @Composable
 private fun TimerDialPreview() = CkmraComposeTheme {
-    Column(Modifier.background(Color(0xFF335577)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.matteDeck().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TimerControl(5, expanded = true, {}, {}, {})
             Spacer(Modifier.weight(1f))

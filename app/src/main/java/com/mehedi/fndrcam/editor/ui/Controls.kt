@@ -3,7 +3,6 @@ package com.mehedi.fndrcam.editor.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -49,11 +48,11 @@ class EditSlider @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 
     private val d = resources.displayMetrics.density
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_BODY); typeface = MatteTokens.typefaceMedium
+        textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_BODY); typeface = MatteTokens.typefaceMedium(ctx)
         color = MatteTokens.white(MatteTokens.CONTENT_ALPHA)
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_BODY); typeface = MatteTokens.typefaceMedium
+        textSize = MatteTokens.sp(ctx, MatteTokens.TYPE_BODY); typeface = MatteTokens.typefaceSemiBold(ctx)
         textAlign = Paint.Align.RIGHT; fontFeatureSettings = "tnum"
     }
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -125,17 +124,17 @@ class EditSlider @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         valuePaint.color = if (changed) MatteTokens.white(0.95f) else MatteTokens.white(MatteTokens.SECONDARY_ALPHA)
         canvas.drawText(format(value), width - paddingRight.toFloat(), rowY, valuePaint)
 
-        // recessed groove the ticks sit in: dark top inner shadow, faint bottom highlight
+        // solid recessed groove the ticks sit in, thin border
         val ty = 46f * d
         val groove = Paint(Paint.ANTI_ALIAS_FLAG)
-        groove.shader = LinearGradient(0f, ty - 11f * d, 0f, ty + 11f * d,
-            Color.rgb(8, 8, 8), Color.rgb(24, 24, 24), Shader.TileMode.CLAMP)
+        groove.color = Color.rgb(0x0E, 0x0E, 0x0E)
         canvas.drawRoundRect(trackL - 6f * d, ty - 11f * d, trackR + 6f * d, ty + 11f * d,
             11f * d, 11f * d, groove)
-        groove.shader = null
-        groove.color = Color.argb(46, 255, 250, 238)
+        groove.style = Paint.Style.STROKE
+        groove.color = MatteTokens.border
         groove.strokeWidth = 1f * d
-        canvas.drawLine(trackL - 2f * d, ty + 10.5f * d, trackR + 2f * d, ty + 10.5f * d, groove)
+        canvas.drawRoundRect(trackL - 6f * d, ty - 11f * d, trackR + 6f * d, ty + 11f * d,
+            11f * d, 11f * d, groove)
         // ruler ticks (engraved: dark offset under the light tick)
         val n = 41
         val zero = if (min < 0f && max > 0f) 0f else min
@@ -157,17 +156,17 @@ class EditSlider @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             fill.color = MatteTokens.white(0.95f)
             canvas.drawLine(zx, ty, vx, ty, fill)
         }
-        // raised pill thumb: gradient face, soft shadow, pale marker line
+        // solid charcoal pill thumb, thin border, white marker line
         val tw = 10f * d; val th = 24f * d
-        thumbFill.shader = LinearGradient(0f, ty - th / 2, 0f, ty + th / 2,
-            Color.rgb(52, 52, 52), Color.rgb(18, 18, 18), Shader.TileMode.CLAMP)
+        thumbFill.shader = null
+        thumbFill.color = Color.rgb(0x26, 0x26, 0x26)
         thumbFill.setShadowLayer(3f * d, 0f, 1.5f * d, Color.argb(160, 0, 0, 0))
         canvas.drawRoundRect(vx - tw / 2, ty - th / 2, vx + tw / 2, ty + th / 2, tw / 2, tw / 2, thumbFill)
-        thumbFill.shader = null; thumbFill.clearShadowLayer()
-        thumbEdge.color = Color.argb(70, 255, 250, 238)
+        thumbFill.clearShadowLayer()
+        thumbEdge.color = Color.rgb(0x3A, 0x3A, 0x3A)
         canvas.drawRoundRect(vx - tw / 2, ty - th / 2, vx + tw / 2, ty + th / 2, tw / 2, tw / 2, thumbEdge)
         val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = MatteTokens.accent; strokeWidth = 1.6f * d; strokeCap = Paint.Cap.ROUND
+            color = Color.WHITE; strokeWidth = 1.6f * d; strokeCap = Paint.Cap.ROUND
         }
         canvas.drawLine(vx, ty - 6f * d, vx, ty + 6f * d, marker)
     }
@@ -303,6 +302,10 @@ class CurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
 
     override fun onDraw(canvas: Canvas) {
         val b = box
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x14, 0x14, 0x14) }
+        canvas.drawRoundRect(b, 12f * d, 12f * d, bg)
+        bg.style = Paint.Style.STROKE; bg.strokeWidth = 1f * d; bg.color = MatteTokens.border
+        canvas.drawRoundRect(b, 12f * d, 12f * d, bg)
         for (i in 0..4) {
             val x = b.left + b.width() * i / 4f; val y = b.top + b.height() * i / 4f
             canvas.drawLine(x, b.top, x, b.bottom, grid); canvas.drawLine(b.left, y, b.right, y, grid)
@@ -317,8 +320,12 @@ class CurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         line.color = channelColor
         canvas.drawPath(path, line)
         for ((i, p) in points.withIndex()) {
-            dot.color = if (i == active) MatteTokens.accent else Color.WHITE
-            canvas.drawCircle(b.left + b.width() * p.first, b.bottom - b.height() * p.second, 5f * d, dot)
+            val cx = b.left + b.width() * p.first; val cy = b.bottom - b.height() * p.second
+            dot.style = Paint.Style.FILL
+            dot.color = if (i == active) Color.WHITE else Color.rgb(0x9A, 0x9A, 0x9A)
+            canvas.drawCircle(cx, cy, if (i == active) 6f * d else 5f * d, dot)
+            dot.style = Paint.Style.STROKE; dot.strokeWidth = 1f * d; dot.color = Color.BLACK
+            canvas.drawCircle(cx, cy, if (i == active) 6f * d else 5f * d, dot)
         }
     }
 
@@ -496,8 +503,14 @@ class RgbHistogramView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
     }
 
     override fun onDraw(canvas: Canvas) {
-        val h = data ?: return
         val w = width.toFloat(); val ht = height.toFloat()
+        // solid charcoal panel behind the (functional RGB) histogram
+        p.style = Paint.Style.FILL; p.color = Color.rgb(0x14, 0x14, 0x14)
+        canvas.drawRoundRect(0f, 0f, w, ht, 10f * d, 10f * d, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1f * d; p.color = MatteTokens.border
+        canvas.drawRoundRect(0f, 0f, w, ht, 10f * d, 10f * d, p)
+        p.style = Paint.Style.FILL
+        val h = data ?: return
         var peak = 1
         for (c in 0..3) for (i in 1 until 63) peak = max(peak, h[c][i])
         val colors = intArrayOf(Color.argb(140, 255, 70, 60), Color.argb(140, 70, 220, 90), Color.argb(140, 70, 120, 255), Color.argb(110, 255, 255, 255))

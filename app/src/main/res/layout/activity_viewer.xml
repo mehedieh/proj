@@ -9,12 +9,8 @@
     <!-- top bar -->
     <TextView
         android:id="@+id/backButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        style="@style/BackAction"
         android:text="‹ ROLL"
-        android:textColor="#EDEAE4"
-        android:textSize="13sp"
-        android:fontFamily="sans-serif"
         android:padding="16dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
@@ -25,9 +21,9 @@
         android:id="@+id/infoTop"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textColor="#B3FFFFFF"
+        android:textColor="#FF9A9A9A"
         android:textSize="11sp"
-        android:fontFamily="sans-serif"
+        android:fontFamily="@font/inter"
         android:layout_marginStart="16dp"
         android:layout_marginTop="4dp"
         app:layout_constraintTop_toBottomOf="@id/backButton"
@@ -37,9 +33,9 @@
         android:id="@+id/infoTopRight"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textColor="#B3FFFFFF"
+        android:textColor="#FF9A9A9A"
         android:textSize="11sp"
-        android:fontFamily="sans-serif"
+        android:fontFamily="@font/inter"
         android:layout_marginEnd="16dp"
         android:layout_marginTop="4dp"
         app:layout_constraintTop_toBottomOf="@id/backButton"
@@ -62,9 +58,9 @@
         android:id="@+id/infoBottom"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="#EDEAE4"
+        android:textColor="#FFC8C8C8"
         android:textSize="11sp"
-        android:fontFamily="sans-serif"
+        android:fontFamily="@font/inter"
         android:gravity="center"
         android:paddingHorizontal="16dp"
         android:paddingTop="6dp"
@@ -77,19 +73,21 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
+        android:background="#FF141414"
         android:paddingHorizontal="12dp"
+        android:paddingTop="12dp"
         android:paddingBottom="24dp"
         app:layout_constraintBottom_toBottomOf="parent">
 
-        <TextView android:id="@+id/editButton" style="@style/PillAction" android:background="@drawable/pill_btn_accent"
-            android:drawableStart="@drawable/ic_p_edit" android:drawableTint="#FFE9CE8C" android:textColor="#FFE9CE8C"
+        <TextView android:id="@+id/editButton" style="@style/PillActionPrimary"
+            android:drawableStart="@drawable/ic_p_edit"
             android:text="EDIT" android:contentDescription="Edit" />
         <TextView android:id="@+id/cropButton" style="@style/PillAction" android:drawableStart="@drawable/ic_p_crop"
             android:text="CROP" android:contentDescription="Crop" />
         <TextView android:id="@+id/shareButton" style="@style/PillAction" android:drawableStart="@drawable/ic_p_share"
             android:text="SHARE" android:contentDescription="Share" />
         <TextView android:id="@+id/deleteButton" style="@style/PillAction" android:background="@drawable/pill_btn_danger"
-            android:drawableStart="@drawable/ic_p_trash" android:drawableTint="#FFC98A7E" android:textColor="#FFC98A7E"
+            android:drawableStart="@drawable/ic_p_trash" android:drawableTint="#FFF2F2F2" android:textColor="#FFF2F2F2"
             android:text="DELETE" android:contentDescription="Move to bin" />
     </LinearLayout>
 

@@ -11,10 +11,10 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.exifinterface.media.ExifInterface
 import com.mehedi.fndrcam.databinding.ActivityViewerBinding
+import com.mehedi.fndrcam.editor.ui.Sheets
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -185,12 +185,9 @@ class ViewerActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(u: Uri) {
-        AlertDialog.Builder(this)
-            .setTitle("Move to bin?")
-            .setMessage("You can restore it from the bin for 6 hours. After that it's deleted for good.")
-            .setPositiveButton("Move to bin") { _, _ -> delete(u) }
-            .setNegativeButton("Cancel", null)
-            .show()
+        Sheets.alert(this, "Move to bin?",
+            message = "You can restore it from the bin for 6 hours. After that it's deleted for good.",
+            positive = "Move to bin") { delete(u) }
     }
 
     /** Copies the photo into the app's bin first, then removes it from the gallery. */
@@ -201,12 +198,9 @@ class ViewerActivity : AppCompatActivity() {
             runOnUiThread {
                 b.deleteButton.isEnabled = true
                 if (id == null) {
-                    AlertDialog.Builder(this)
-                        .setTitle("Couldn't copy to the bin")
-                        .setMessage("Delete it permanently instead?")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Delete") { _, _ -> removeFromGallery(u) }
-                        .show()
+                    Sheets.alert(this, "Couldn't copy to the bin",
+                        message = "Delete it permanently instead?",
+                        positive = "Delete") { removeFromGallery(u) }
                 } else {
                     binId = id
                     removeFromGallery(u)

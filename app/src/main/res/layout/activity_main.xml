@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Camera (v8, reference design): matte black, soft charcoal filled keys with no bright
-     outlines, pale film yellow sparingly, inset rounded viewfinder with focal strip inside,
-     exposure readout pill, timer, clipped circular mode dial, quiet utility row,
-     gallery thumb / matte shutter / pale-yellow film card. All v7 view IDs preserved. -->
+<!-- Camera: strict matte monochrome — deep black, solid charcoal keys, thin borders,
+     white active/shutter, muted grey secondary, inset rounded viewfinder, exposure
+     readout pill, timer, clipped circular mode dial, quiet utility row, gallery thumb /
+     white shutter / charcoal film card. All view IDs preserved. -->
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/deck">
+    android:background="@drawable/deck_bg">
 
     <!-- ================= top bar: flash · LED matrix · flip · format pill · guides ================= -->
     <FrameLayout
         android:id="@+id/topBar"
         android:layout_width="0dp"
         android:layout_height="54dp"
-        android:background="@color/deck"
+        android:background="@drawable/deck_bg"
         android:paddingHorizontal="14dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -77,15 +77,15 @@
                 android:elevation="2dp">
 
                 <TextView android:id="@+id/rawChip" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
-                    android:paddingHorizontal="4dp" android:fontFamily="sans-serif-medium" android:textSize="10.5sp" android:text="JPG"
+                    android:paddingHorizontal="4dp" android:fontFamily="@font/inter_medium" android:textSize="10.5sp" android:text="JPG"
                     android:clickable="true" android:focusable="true" android:contentDescription="RAW on or off" />
-                <TextView style="@style/Mono" android:textSize="10.5sp" android:textColor="#FF6E6A62" android:text="·" />
+                <TextView style="@style/Mono" android:textSize="10.5sp" android:textColor="#FF6A6A6A" android:text="·" />
                 <TextView android:id="@+id/resChip" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
-                    android:paddingHorizontal="4dp" android:fontFamily="sans-serif-medium" android:textSize="10.5sp" android:text="12MP"
+                    android:paddingHorizontal="4dp" android:fontFamily="@font/inter_medium" android:textSize="10.5sp" android:text="12MP"
                     android:clickable="true" android:focusable="true" android:contentDescription="Resolution" />
-                <TextView style="@style/Mono" android:textSize="10.5sp" android:textColor="#FF6E6A62" android:text="·" />
+                <TextView style="@style/Mono" android:textSize="10.5sp" android:textColor="#FF6A6A6A" android:text="·" />
                 <TextView android:id="@+id/aspectBtn" style="@style/Mono" android:layout_height="match_parent" android:gravity="center"
-                    android:paddingHorizontal="4dp" android:fontFamily="sans-serif-medium" android:textSize="10.5sp" android:text="4:3"
+                    android:paddingHorizontal="4dp" android:fontFamily="@font/inter_medium" android:textSize="10.5sp" android:text="4:3"
                     android:clickable="true" android:focusable="true" android:contentDescription="Aspect ratio" />
             </LinearLayout>
 
@@ -149,9 +149,9 @@
         app:layout_constraintTop_toTopOf="@id/cameraView"
         app:layout_constraintStart_toStartOf="@id/cameraView">
 
-        <TextView android:id="@+id/shotsLeft" style="@style/Mono" android:fontFamily="sans-serif-medium" android:textSize="13sp"
+        <TextView android:id="@+id/shotsLeft" style="@style/Mono" android:fontFamily="@font/inter_medium" android:textSize="13sp"
             android:shadowColor="#99000000" android:shadowRadius="3" android:text="—" />
-        <TextView android:id="@+id/shotsLabel" style="@style/Mono" android:layout_marginTop="2dp" android:textColor="#B8EDEAE4"
+        <TextView android:id="@+id/shotsLabel" style="@style/Mono" android:layout_marginTop="2dp" android:textColor="#FFC8C8C8"
             android:textSize="8sp" android:letterSpacing="0.18" android:shadowColor="#99000000" android:shadowRadius="3" android:text="SHOTS LEFT" />
         <TextView android:id="@+id/savingLabel" style="@style/Mono" android:layout_marginTop="6dp" android:textColor="@color/lime"
             android:textSize="9sp" android:letterSpacing="0.12" android:visibility="gone" android:text="DEVELOPING" />
@@ -184,7 +184,7 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="7dp"
         android:drawableEnd="@drawable/ic_close"
-        android:drawableTint="#FFEDEAE4"
+        android:drawableTint="#FFF2F2F2"
         android:drawablePadding="4dp"
         android:gravity="center_vertical"
         android:textSize="11sp"
@@ -200,7 +200,7 @@
     <TextView
         android:id="@+id/countdownText"
         style="@style/Mono"
-        android:fontFamily="sans-serif-light"
+        android:fontFamily="@font/inter_light"
         android:textSize="96sp"
         android:shadowColor="#99000000"
         android:shadowRadius="12"
@@ -228,7 +228,7 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="@color/deck"
+        android:background="@drawable/deck_bg"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:paddingStart="14dp"
@@ -283,7 +283,7 @@
                             android:background="?android:attr/selectableItemBackgroundBorderless"
                             android:contentDescription="Exposure compensation">
                             <ImageView android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/ic_ev"
-                                android:tint="#FF9A968E" android:importantForAccessibility="no" />
+                                android:tint="#FF9A9A9A" android:importantForAccessibility="no" />
                             <TextView android:id="@+id/evValue" style="@style/ExpLine" android:layout_marginStart="5dp" android:text="0.0" />
                             <TextView android:id="@+id/evLabel" style="@style/ExpLineDim" android:layout_marginStart="3dp" android:text="EV" />
                         </LinearLayout>
@@ -313,7 +313,7 @@
                             android:background="?android:attr/selectableItemBackgroundBorderless"
                             android:contentDescription="White balance">
                             <ImageView android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/ic_wb"
-                                android:tint="#FF9A968E" android:importantForAccessibility="no" />
+                                android:tint="#FF9A9A9A" android:importantForAccessibility="no" />
                             <TextView android:id="@+id/wbValue" style="@style/ExpLine" android:layout_marginStart="5dp" android:text="AUTO" />
                             <TextView android:id="@+id/awbText" style="@style/ExpLineDim" android:layout_marginStart="4dp" android:textSize="10sp" android:text="AWB" />
                         </LinearLayout>
@@ -344,10 +344,10 @@
                         android:background="@drawable/cell_bg"
                         android:paddingHorizontal="9dp"
                         android:paddingVertical="4dp"
-                        android:fontFamily="sans-serif-medium"
+                        android:fontFamily="@font/inter_medium"
                         android:textSize="10sp"
                         android:letterSpacing="0.06"
-                        android:textColor="#FFB8B3AA"
+                        android:textColor="#FFC8C8C8"
                         android:text="AUTO" />
                 </LinearLayout>
 
@@ -393,7 +393,7 @@
                             android:clickable="true" android:focusable="true"
                             android:background="?android:attr/selectableItemBackgroundBorderless"
                             android:contentDescription="Auto exposure. Tap to lock or return to auto.">
-                            <TextView android:id="@+id/aeText" style="@style/Mono" android:fontFamily="sans-serif-medium"
+                            <TextView android:id="@+id/aeText" style="@style/Mono" android:fontFamily="@font/inter_medium"
                                 android:background="@drawable/cell_bg" android:paddingHorizontal="8dp" android:paddingVertical="3dp"
                                 android:textSize="10sp" android:letterSpacing="0.04" android:rotation="-14" android:text="AUTO" />
                         </LinearLayout>
@@ -404,8 +404,8 @@
                             android:clickable="true" android:focusable="true"
                             android:background="?android:attr/selectableItemBackgroundBorderless"
                             android:contentDescription="Focus">
-                            <TextView android:id="@+id/afText" style="@style/Mono" android:fontFamily="sans-serif-medium"
-                                android:textSize="11sp" android:textColor="#FFB8B3AA" android:rotation="14" android:text="AF" />
+                            <TextView android:id="@+id/afText" style="@style/Mono" android:fontFamily="@font/inter_medium"
+                                android:textSize="11sp" android:textColor="#FFC8C8C8" android:rotation="14" android:text="AF" />
                         </LinearLayout>
                     </FrameLayout>
 
@@ -428,9 +428,9 @@
 
                 <LinearLayout android:id="@+id/paramKey" style="@style/DeckKey" android:layout_width="58dp"
                     android:contentDescription="Back to auto">
-                    <TextView android:id="@+id/paramBtn" style="@style/Mono" android:fontFamily="sans-serif-medium" android:textSize="12.5sp" android:text="EV" />
+                    <TextView android:id="@+id/paramBtn" style="@style/Mono" android:fontFamily="@font/inter_medium" android:textSize="12.5sp" android:text="EV" />
                     <TextView android:id="@+id/paramSub" style="@style/Mono" android:layout_marginTop="2dp" android:textSize="8.5sp"
-                        android:textColor="#FF9A968E" android:text="AUTO" />
+                        android:textColor="#FF9A9A9A" android:text="AUTO" />
                 </LinearLayout>
 
                 <FrameLayout
@@ -509,9 +509,9 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="Custom settings C1 and C2. Tap to switch, long-press to save.">
-                <TextView android:id="@+id/customMain" style="@style/Mono" android:fontFamily="sans-serif-medium" android:textSize="11sp" android:text="C1" />
+                <TextView android:id="@+id/customMain" style="@style/Mono" android:fontFamily="@font/inter_medium" android:textSize="11sp" android:text="C1" />
                 <TextView android:id="@+id/customAlt" style="@style/Mono" android:layout_marginTop="1dp" android:textSize="8.5sp"
-                    android:textColor="#FF6E6A62" android:text="C2" />
+                    android:textColor="#FF6A6A6A" android:text="C2" />
             </LinearLayout>
 
             <FrameLayout
@@ -575,7 +575,7 @@
                     android:shadowColor="#CC000000"
                     android:shadowRadius="3"
                     android:textSize="9sp"
-                    android:textColor="#FFEDEAE4"
+                    android:textColor="#FFF2F2F2"
                     android:text="0" />
             </FrameLayout>
 
@@ -629,12 +629,12 @@
                     android:paddingVertical="6dp"
                     android:duplicateParentState="true"
                     android:drawableTop="@drawable/ic_film"
-                    android:drawableTint="#FF2A2110"
+                    android:drawableTint="#FFF2F2F2"
                     android:drawablePadding="3dp"
                     android:ellipsize="end"
                     android:maxLines="2"
-                    android:fontFamily="sans-serif-medium"
-                    android:textColor="#FF2A2110"
+                    android:fontFamily="@font/inter_medium"
+                    android:textColor="#FFF2F2F2"
                     android:textSize="11sp"
                     android:text="Natural" />
             </FrameLayout>
@@ -657,7 +657,7 @@
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:orientation="vertical"
-        android:background="@color/deck"
+        android:background="@drawable/deck_bg"
         android:paddingHorizontal="16dp"
         android:paddingTop="8dp"
         android:paddingBottom="8dp"
@@ -687,14 +687,14 @@
                 style="@style/CondText"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="@font/inter_medium"
                 android:textSize="14sp"
                 android:text="Recipe" />
 
             <TextView
                 android:id="@+id/editorReset"
                 style="@style/ChipText"
-                android:textColor="#FFB8B3AA"
+                android:textColor="#FFC8C8C8"
                 android:text="RESET" />
         </LinearLayout>
 
@@ -731,7 +731,7 @@
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:textColor="#FF9A968E"
+                android:textColor="#FF9A9A9A"
                 android:textSize="11sp"
                 android:letterSpacing="0.22"
                 android:text="EDIT RECIPE" />

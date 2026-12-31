@@ -225,7 +225,12 @@ class CropActivity : AppCompatActivity() {
         b.straightenValue.text = if (deg == 0f) "0.0°" else String.format("%+.1f°", deg)
         b.undoButton.alpha = if (undoStack.isEmpty()) 0.35f else 1f
         val chips = listOf(b.aspectFree to 0f, b.aspect11 to 1f, b.aspect45 to 4f / 5f, b.aspect169 to 16f / 9f)
-        for ((chip, a) in chips) chip.setTextColor(if (a == aspect) Color.parseColor("#E9CE8C") else Color.parseColor("#EDEAE4"))
+        for ((chip, a) in chips) {
+            val on = a == aspect
+            chip.isSelected = on
+            chip.setBackgroundResource(if (on) R.drawable.seg_active else R.drawable.chip_bg)
+            chip.setTextColor(if (on) Color.WHITE else Color.rgb(0xC8, 0xC8, 0xC8))
+        }
     }
 
     // ---------- transform ----------

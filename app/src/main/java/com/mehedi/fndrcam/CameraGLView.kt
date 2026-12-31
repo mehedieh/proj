@@ -275,20 +275,6 @@ class CameraGLView @JvmOverloads constructor(
         private var fboW = 0
         private var fboH = 0
         private var fboOk = false
-        // Liquid Glass: separate quarter-res scene blur + SDF region pass (screen only)
-        private var glassProgram = 0
-        private var gPos = 0
-        private var gTex = 0
-        private var gScene = 0
-        private var gSurface = 0
-        private var gCrop = 0
-        private var gRegion = 0
-        private var gParams = 0 // radius, press, amber, ambient
-        private val glassFboIds = IntArray(2)
-        private val glassFboTex = IntArray(2)
-        private var glassFboW = 0
-        private var glassFboH = 0
-        private var glassFboOk = false
         private var noiseNearest = 0
         private var noiseLinear = 0
         private val seedRnd = java.util.Random()
@@ -600,19 +586,6 @@ class CameraGLView @JvmOverloads constructor(
             uGhostRect = GLES20.glGetUniformLocation(program, "uGhostRect")
             uMeP = GLES20.glGetUniformLocation(program, "uMeP")
 
-            glassProgram = try {
-                val gp = buildProgram(BLUR_VERT, GLASS_FRAG)
-                gPos = GLES20.glGetAttribLocation(gp, "aPosition")
-                gTex = GLES20.glGetAttribLocation(gp, "aTexCoord")
-                gScene = GLES20.glGetUniformLocation(gp, "uScene")
-                gSurface = GLES20.glGetUniformLocation(gp, "uSurface")
-                gCrop = GLES20.glGetUniformLocation(gp, "uCrop")
-                gRegion = GLES20.glGetUniformLocation(gp, "uRegion")
-                gParams = GLES20.glGetUniformLocation(gp, "uParams")
-                gp
-            } catch (e: Exception) { e.printStackTrace(); 0 }
-            glassFboW = 0; glassFboH = 0; glassFboOk = false
-
             blurProgram = buildProgram(BLUR_VERT, BLUR_FRAG)
             bPos = GLES20.glGetAttribLocation(blurProgram, "aPosition")
             bTex = GLES20.glGetAttribLocation(blurProgram, "aTexCoord")
@@ -826,123 +799,13 @@ class CameraGLView @JvmOverloads constructor(
             var blurred = 0
             if (fx.needsBlurMap() && cropW > 0 && cropH > 0) blurred = blurPasses(lut, mix)
 
-            // Liquid Glass scene blur (Android 13+ full effect; older = Compose fallback).
-            // Screen-only: stills come from ImageReader + PhotoProcessor, never this pass.
-            val glassRegions = if (Build.VERSION.SDK_INT >= 33 && glassProgram != 0)
-                GlassRegions.snapshot else emptyList()
-            var glassScene = 0
-            if (glassRegions.isNotEmpty() && cropW > 0 && cropH > 0) {
-                glassScene = glassBlurPasses(lut, mix)
-            }
-
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, surfaceW, surfaceH)
             GLES20.glClearColor(0f, 0f, 0f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             if (cropW == 0 || cropH == 0) return
-            if (glassScene != 0) drawGlassAmbient(glassScene)
             GLES20.glViewport(cropX, cropY, cropW, cropH)
             drawQuad(lut, mix, effects = true, blurTex = blurred)
-            if (glassScene != 0) drawGlassRegions(glassScene, glassRegions)
-        }
-
-        private fun ensureGlassFbos(w: Int, h: Int): Boolean {
-            if (glassFboOk && w == glassFboW && h == glassFboH) return true
-            if (glassFboW != 0) {
-                GLES20.glDeleteFramebuffers(2, glassFboIds, 0)
-                GLES20.glDeleteTextures(2, glassFboTex, 0)
-            }
-            glassFboW = w; glassFboH = h
-            GLES20.glGenFramebuffers(2, glassFboIds, 0)
-            GLES20.glGenTextures(2, glassFboTex, 0)
-            glassFboOk = true
-            for (i in 0..1) {
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, glassFboTex[i])
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0,
-                    GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
-                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, glassFboIds[i])
-                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
-                    GLES20.GL_TEXTURE_2D, glassFboTex[i], 0)
-                if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE)
-                    glassFboOk = false
-            }
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-            return glassFboOk
-        }
-
-        /** Graded scene at quarter res, gaussian-blurred ~20dp: the Liquid Glass backdrop. */
-        private fun glassBlurPasses(lut: Int, mix: Float): Int {
-            val w = max(16, cropW / 4)
-            val h = max(16, cropH / 4)
-            if (!ensureGlassFbos(w, h)) return 0
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, glassFboIds[0])
-            GLES20.glViewport(0, 0, w, h)
-            drawQuad(lut, mix, effects = false)
-            val density = context.resources.displayMetrics.density
-            // 20dp blur radius at full res -> sigma in quarter-res texels, taps 2 apart
-            val step = max(1f, 20f * density / 4f / 2f)
-            blurPass(glassFboTex[0], glassFboIds[1], step / w, 0f, w, h)
-            blurPass(glassFboTex[1], glassFboIds[0], 0f, step / h, w, h)
-            return glassFboTex[0]
-        }
-
-        private fun bindGlass(sceneTex: Int) {
-            GLES20.glUseProgram(glassProgram)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sceneTex)
-            GLES20.glUniform1i(gScene, 0)
-            GLES20.glUniform2f(gSurface, surfaceW.toFloat(), surfaceH.toFloat())
-            // crop rect in top-origin surface px: x, yTop, w, h
-            GLES20.glUniform4f(gCrop, cropX.toFloat(), (surfaceH - cropY - cropH).toFloat(),
-                cropW.toFloat(), cropH.toFloat())
-            if (gPos >= 0) {
-                GLES20.glEnableVertexAttribArray(gPos)
-                GLES20.glVertexAttribPointer(gPos, 2, GLES20.GL_FLOAT, false, 0, quadVertices)
-            }
-            if (gTex >= 0) {
-                GLES20.glEnableVertexAttribArray(gTex)
-                GLES20.glVertexAttribPointer(gTex, 2, GLES20.GL_FLOAT, false, 0, quadTex)
-            }
-        }
-
-        private fun unbindGlass() {
-            if (gPos >= 0) GLES20.glDisableVertexAttribArray(gPos)
-            if (gTex >= 0) GLES20.glDisableVertexAttribArray(gTex)
-            GLES20.glDisable(GLES20.GL_BLEND)
-        }
-
-        /** Blurred scene extension behind the deck/top bar so glass has a backdrop everywhere. */
-        private fun drawGlassAmbient(sceneTex: Int) {
-            GLES20.glViewport(0, 0, surfaceW, surfaceH)
-            bindGlass(sceneTex)
-            GLES20.glUniform4f(gRegion, 0f, 0f, surfaceW.toFloat(), surfaceH.toFloat())
-            GLES20.glUniform4f(gParams, 0f, 0f, 0f, 1f)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-            unbindGlass()
-        }
-
-        private fun drawGlassRegions(sceneTex: Int, regions: List<GlassRegions.Region>) {
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-            bindGlass(sceneTex)
-            for (r in regions) {
-                val x = (r.x - GlassRegions.originX).roundToInt()
-                val yTop = (r.y - GlassRegions.originY).roundToInt()
-                val w = r.w.roundToInt()
-                val h = r.h.roundToInt()
-                if (w <= 0 || h <= 0) continue
-                // GL viewport origin is bottom-left
-                GLES20.glViewport(x, surfaceH - yTop - h, w, h)
-                GLES20.glUniform4f(gRegion, x.toFloat(), yTop.toFloat(), w.toFloat(), h.toFloat())
-                GLES20.glUniform4f(gParams, r.radius, r.press, if (r.amber) 1f else 0f, 0f)
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-            }
-            unbindGlass()
-            GLES20.glViewport(0, 0, surfaceW, surfaceH)
         }
 
         private fun makeNoiseTexture(filter: Int): Int {
@@ -2197,63 +2060,6 @@ class CameraGLView @JvmOverloads constructor(
                     c += (texture2D(uTex, vUv + uStep * 3.0).rgb + texture2D(uTex, vUv - uStep * 3.0).rgb) * 0.0663;
                     c += (texture2D(uTex, vUv + uStep * 4.0).rgb + texture2D(uTex, vUv - uStep * 4.0).rgb) * 0.0276;
                     gl_FragColor = vec4(c, 1.0);
-                }
-            """
-
-            // Liquid Glass: SDF rounded-rect mask over the blurred scene texture.
-            // Refraction bends sampling near edges (SDF gradient), centre stays clear;
-            // saturation boost, 25% dark tint, 1dp gradient rim + inner highlight.
-            private const val GLASS_FRAG = """
-                #ifdef GL_FRAGMENT_PRECISION_HIGH
-                precision highp float;
-                #else
-                precision mediump float;
-                #endif
-                uniform sampler2D uScene;
-                uniform vec2 uSurface;
-                uniform vec4 uCrop;    // x, yTop, w, h (surface px, top origin)
-                uniform vec4 uRegion;  // x, yTop, w, h (surface px, top origin)
-                uniform vec4 uParams;  // radius, press, amber, ambient
-                varying vec2 vUv;
-                float sdRoundRect(vec2 p, vec2 halfSize, float r) {
-                    vec2 q = abs(p) - halfSize + r;
-                    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-                }
-                vec3 saturate(vec3 c, float s) {
-                    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-                    return clamp(mix(vec3(l), c, s), 0.0, 1.0);
-                }
-                void main() {
-                    // fragment in top-origin surface px
-                    vec2 sp = vec2(gl_FragCoord.x, uSurface.y - gl_FragCoord.y);
-                    vec2 uv = vec2((sp.x - uCrop.x) / uCrop.z, 1.0 - (sp.y - uCrop.y) / uCrop.w);
-                    if (uParams.w > 0.5) {
-                        vec3 amb = saturate(texture2D(uScene, clamp(uv, 0.001, 0.999)).rgb, 1.12);
-                        gl_FragColor = vec4(amb * 0.42, 1.0);
-                        return;
-                    }
-                    vec2 local = sp - uRegion.xy;
-                    vec2 halfSize = uRegion.zw * 0.5;
-                    float radius = min(uParams.x, min(halfSize.x, halfSize.y));
-                    float d = sdRoundRect(local - halfSize, halfSize, radius);
-                    float alpha = 1.0 - smoothstep(-1.0, 0.5, d);
-                    if (alpha <= 0.001) discard;
-                    // refraction: strongest within ~18px of the edge, clear centre
-                    float edge = 1.0 - smoothstep(0.0, 18.0, -d);
-                    vec2 grad = normalize(local - halfSize + vec2(0.001));
-                    vec2 ruv = uv + grad * edge * edge * 0.028;
-                    vec3 col = saturate(texture2D(uScene, clamp(ruv, 0.001, 0.999)).rgb, 1.15);
-                    col = mix(col, vec3(0.0), 0.25);              // dark tint for icon legibility
-                    if (uParams.z > 0.5) col = mix(col, vec3(0.95, 0.84, 0.46), 0.42);
-                    col += uParams.y * 0.12;                       // press brightening
-                    // soft inner highlight near the top
-                    float inner = smoothstep(14.0, 0.0, local.y) * smoothstep(0.0, 6.0, -d);
-                    col += inner * 0.08;
-                    // 1dp gradient rim, brighter top-left and bottom-right
-                    float rimBand = smoothstep(2.2, 0.8, abs(d + 0.8));
-                    float rimGrad = 0.35 + 0.65 * abs((local.x / uRegion.z) - (local.y / uRegion.w));
-                    col += rimBand * rimGrad * (0.35 + 0.30 * uParams.y);
-                    gl_FragColor = vec4(col, alpha);
                 }
             """
 

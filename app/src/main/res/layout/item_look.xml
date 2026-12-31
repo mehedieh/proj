@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Recipe card (v8): quiet charcoal card, preview with name over a soft scrim,
-     no coloured label bar; selected = pale yellow ring. -->
+<!-- Recipe card: solid charcoal card, LUT preview keeps its colours,
+     no coloured label bar; selected = white ring. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/card"
     android:layout_width="72dp"
@@ -8,7 +8,6 @@
     android:layout_marginHorizontal="4dp"
     android:layout_marginVertical="4dp"
     android:background="@drawable/look_card"
-    android:elevation="3dp"
     android:clickable="true"
     android:focusable="true">
 
@@ -52,10 +51,10 @@
         android:paddingStart="8dp"
         android:paddingEnd="6dp"
         android:paddingBottom="7dp"
-        android:textColor="#FFEDEAE4"
+        android:textColor="#FFF2F2F2"
         android:textSize="10sp"
         android:letterSpacing="0.03"
-        android:fontFamily="sans-serif-medium"
+        android:fontFamily="@font/inter_medium"
         android:maxLines="1"
         android:ellipsize="end" />
 

@@ -1,7 +1,93 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Matte monochromatic theme: solid black/charcoal, white active, grey secondary.
+         Generic Material surfaces (dialogs, snackbars, progress, seek bars, inputs)
+         inherit these so nothing falls back to a coloured or translucent default. -->
     <style name="Theme.FndrCam" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="android:statusBarColor">#000000</item>
-        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:statusBarColor">#050505</item>
+        <item name="android:navigationBarColor">#050505</item>
+        <item name="android:windowBackground">@drawable/ground_bg</item>
+        <item name="android:colorBackground">#050505</item>
+        <item name="colorPrimary">#FFFFFF</item>
+        <item name="colorOnPrimary">#0A0A0A</item>
+        <item name="colorPrimaryContainer">#1E1E1E</item>
+        <item name="colorOnPrimaryContainer">#F2F2F2</item>
+        <item name="colorSecondary">#9A9A9A</item>
+        <item name="colorOnSecondary">#0A0A0A</item>
+        <item name="colorSecondaryContainer">#1A1A1A</item>
+        <item name="colorOnSecondaryContainer">#F2F2F2</item>
+        <item name="colorTertiary">#C8C8C8</item>
+        <item name="colorOnTertiary">#0A0A0A</item>
+        <item name="colorSurface">#171717</item>
+        <item name="colorOnSurface">#F2F2F2</item>
+        <item name="colorSurfaceVariant">#1A1A1A</item>
+        <item name="colorOnSurfaceVariant">#9A9A9A</item>
+        <item name="colorOutline">#2E2E2E</item>
+        <item name="colorOutlineVariant">#242424</item>
+        <item name="colorError">#F2F2F2</item>
+        <item name="colorOnError">#0A0A0A</item>
+        <item name="android:textColorPrimary">#F2F2F2</item>
+        <item name="android:textColorSecondary">#9A9A9A</item>
+        <item name="android:textColorHint">#5A5A5A</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:colorControlActivated">#FFFFFF</item>
+        <item name="android:colorControlNormal">#9A9A9A</item>
+        <item name="android:colorControlHighlight">#242424</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="alertDialogTheme">@style/Theme.FndrCam.Dialog</item>
+        <item name="materialAlertDialogTheme">@style/Theme.FndrCam.Dialog</item>
+        <item name="bottomSheetDialogTheme">@style/Theme.FndrCam.BottomSheet</item>
+        <item name="android:progressBarStyle">@style/Widget.FndrCam.Progress</item>
+        <item name="android:seekBarStyle">@style/Widget.FndrCam.SeekBar</item>
+        <item name="android:editTextStyle">@style/Widget.FndrCam.EditText</item>
+        <item name="android:listPopupWindowStyle">@style/Widget.FndrCam.Popup</item>
+    </style>
+
+    <style name="Theme.FndrCam.Dialog" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@drawable/card_bg</item>
+        <item name="android:background">#141414</item>
+        <item name="colorSurface">#171717</item>
+        <item name="colorOnSurface">#F2F2F2</item>
+        <item name="colorPrimary">#FFFFFF</item>
+        <item name="android:textColorPrimary">#F2F2F2</item>
+        <item name="android:textColorSecondary">#9A9A9A</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+    </style>
+
+    <style name="Theme.FndrCam.BottomSheet" parent="Theme.Material3.Dark.BottomSheetDialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="colorSurface">#171717</item>
+        <item name="colorOnSurface">#F2F2F2</item>
+        <item name="colorPrimary">#FFFFFF</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+    </style>
+
+    <style name="Widget.FndrCam.Progress" parent="android:Widget.ProgressBar.Horizontal">
+        <item name="android:progressDrawable">@drawable/slider_track</item>
+        <item name="android:minHeight">6dp</item>
+        <item name="android:maxHeight">6dp</item>
+    </style>
+
+    <style name="Widget.FndrCam.SeekBar" parent="android:Widget.SeekBar">
+        <item name="android:progressDrawable">@drawable/slider_track</item>
+        <item name="android:thumb">@drawable/slider_thumb</item>
+        <item name="android:splitTrack">false</item>
+    </style>
+
+    <style name="Widget.FndrCam.EditText" parent="android:Widget.EditText">
+        <item name="android:background">@drawable/card_bg</item>
+        <item name="android:textColor">#F2F2F2</item>
+        <item name="android:textColorHint">#5A5A5A</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:paddingVertical">12dp</item>
+    </style>
+
+    <style name="Widget.FndrCam.Popup" parent="android:Widget.ListPopupWindow">
+        <item name="android:popupBackground">@drawable/card_bg</item>
     </style>
 </resources>
