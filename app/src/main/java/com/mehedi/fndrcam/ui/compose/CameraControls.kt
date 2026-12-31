@@ -5,6 +5,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -32,6 +36,8 @@ data class CameraUiState(
     val kelvin: String = "AUTO", val tint: String = "+0.0 Tint", val iso: String = "AUTO",
     val mode: String = "AUTO", val manualSupported: Boolean = true, val wbSupported: Boolean = true,
     val slider: SliderUiState? = null, val timerSec: Int = 0, val dialMode: DialMode = DialMode.AUTO,
+    val dialParam: DialParam = DialParam.EV, val dialValueLabel: String = "0.0 EV",
+    val dialAutoActive: Boolean = true,
     val lookName: String = "Natural", val looks: List<Pair<String, String>> = emptyList(),
     val lookId: String = "", val showLooks: Boolean = false,
     val customLabel: String = "C1", val aspectLabel: String = "4:3", val clean: Boolean = false,
@@ -52,6 +58,8 @@ class CameraActions(
     val onParam: (ReadoutParam) -> Unit, val onModeChip: () -> Unit,
     val onSliderFraction: (Float) -> Unit, val onSliderReset: () -> Unit, val onSliderDone: () -> Unit,
     val onTimer: () -> Unit, val onDial: (DialMode) -> Unit, val onWheelStep: (Int) -> Unit,
+    val onTimerSelect: (Int) -> Unit = {}, val onDialParam: (DialParam) -> Unit = {},
+    val onDialStep: (Int) -> Unit = {}, val onDialAuto: () -> Unit = {},
     val onGallery: () -> Unit, val onShutter: () -> Unit, val onLook: () -> Unit, val onLookLong: () -> Unit,
     val onPickLook: (String) -> Unit, val onEditLook: () -> Unit,
     val onSettings: () -> Unit, val onCentre: () -> Unit, val onCustom: () -> Unit, val onCustomLong: () -> Unit,
@@ -61,43 +69,67 @@ class CameraActions(
 @Composable
 fun CameraControls(state: CameraUiState, actions: CameraActions, modifier: Modifier = Modifier) {
     CkmraComposeTheme {
-        Column(modifier.fillMaxSize()) {
-            AnimatedVisibility(!state.clean, enter = fadeIn(), exit = fadeOut()) {
-                CameraTopBar(state.flashMode, state.flashEnabled, state.flipEnabled, state.formatLabel,
-                    state.rawOn, state.rawEnabled, state.gridOn,
-                    actions.onFlash, actions.onFlip, actions.onFormat, actions.onRaw,
-                    actions.onAspect, actions.onGrid, actions.onFilterLibrary)
+        // Only one of timer / dial expanded at a time; outside tap or 2s inactivity collapses.
+        var expanded by remember { mutableStateOf<String?>(null) }
+        var interactionTick by remember { mutableIntStateOf(0) }
+        val interact: () -> Unit = { interactionTick++ }
+        LaunchedEffect(expanded, interactionTick) {
+            if (expanded != null) { delay(2000); expanded = null }
+        }
+        Box(modifier.fillMaxSize()) {
+            if (expanded != null) {
+                // Outside-tap scrim below the controls column: taps on empty/preview areas
+                // collapse; only present while expanded so preview focus is untouched otherwise.
+                Box(Modifier.fillMaxSize()
+                    .pointerInput(Unit) { detectTapGestures { expanded = null } })
             }
-            Spacer(Modifier.weight(1f))
-            AnimatedVisibility(!state.clean, enter = fadeIn(), exit = fadeOut()) {
-                FocalStrip(state.zoomStops, state.zoomCur, actions.onZoomStop, actions.onZoomSwipe)
-            }
-            Column(Modifier.fillMaxWidth().background(CamTokens.Bg)
-                .padding(horizontal = 14.dp, vertical = 8.dp)) {
-                AnimatedVisibility(state.showLooks && !state.clean, enter = fadeIn(), exit = fadeOut()) {
-                    FilterStrip(state, actions)
+            Column(Modifier.fillMaxSize()) {
+                AnimatedVisibility(!state.clean, enter = fadeIn(), exit = fadeOut()) {
+                    CameraTopBar(state.flashMode, state.flashEnabled, state.flipEnabled, state.formatLabel,
+                        state.rawOn, state.rawEnabled, state.gridOn,
+                        actions.onFlash, actions.onFlip, actions.onFormat, actions.onRaw,
+                        actions.onAspect, actions.onGrid, actions.onFilterLibrary)
                 }
-                if (!state.clean) {
-                    if (state.slider != null) {
-                        SliderPanel(state.slider, actions.onSliderFraction, actions.onSliderReset, actions.onSliderDone,
-                            Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(8.dp))
-                        ScrollWheel(actions.onWheelStep)
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ReadoutPill(state.ev, state.shutter, state.aperture, state.kelvin, state.tint,
-                                state.iso, state.mode, state.manualSupported, state.wbSupported,
-                                actions.onParam, actions.onModeChip, Modifier.weight(1f))
-                            Spacer(Modifier.width(10.dp))
-                            TimerButton(state.timerSec, actions.onTimer)
-                            ModeDial(state.dialMode, actions.onDial)
-                        }
+                Spacer(Modifier.weight(1f))
+                AnimatedVisibility(!state.clean, enter = fadeIn(), exit = fadeOut()) {
+                    FocalStrip(state.zoomStops, state.zoomCur, actions.onZoomStop, actions.onZoomSwipe)
+                }
+                // Transparent deck: Liquid Glass controls float over the GL preview/ambient blur.
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    AnimatedVisibility(state.showLooks && !state.clean, enter = fadeIn(), exit = fadeOut()) {
+                        FilterStrip(state, actions)
                     }
-                    Spacer(Modifier.height(6.dp))
-                    UtilityRow(state, actions)
+                    if (!state.clean) {
+                        if (state.slider != null) {
+                            SliderPanel(state.slider, actions.onSliderFraction, actions.onSliderReset, actions.onSliderDone,
+                                Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(8.dp))
+                            ScrollWheel(actions.onWheelStep)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ReadoutPill(state.ev, state.shutter, state.aperture, state.kelvin, state.tint,
+                                    state.iso, state.mode, state.manualSupported, state.wbSupported,
+                                    actions.onParam, actions.onModeChip, Modifier.weight(1f))
+                                Spacer(Modifier.width(10.dp))
+                                TimerControl(state.timerSec, expanded == "timer",
+                                    onToggleExpand = { expanded = if (expanded == "timer") null else "timer"; interact() },
+                                    onSelect = { actions.onTimerSelect(it); interact() },
+                                    onInteract = interact)
+                                ExposureDial(state.dialParam, state.dialValueLabel, state.dialAutoActive,
+                                    expanded == "dial",
+                                    onToggleExpand = { expanded = if (expanded == "dial") null else "dial"; interact() },
+                                    onSelectParam = { actions.onDialParam(it); interact() },
+                                    onStep = { actions.onDialStep(it); interact() },
+                                    onAuto = { actions.onDialAuto(); interact() },
+                                    onInteract = interact)
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        UtilityRow(state, actions)
+                    }
+                    BottomRow(state.galleryBitmap, state.shotCount, state.lookName, state.capturing,
+                        actions.onGallery, actions.onShutter, actions.onLook, actions.onLookLong)
                 }
-                BottomRow(state.galleryBitmap, state.shotCount, state.lookName, state.capturing,
-                    actions.onGallery, actions.onShutter, actions.onLook, actions.onLookLong)
             }
         }
     }
@@ -137,8 +169,8 @@ private fun UtilityRow(state: CameraUiState, actions: CameraActions) {
                         val y = size.height * (1f - v.coerceIn(0f, 1f))
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
-                    drawPath(path, Color(0xB3EDEAE4), style = Stroke(1.4.dp.toPx()))
-                    drawLine(Color(0x40EDEAE4), Offset(0f, size.height - 1f), Offset(size.width, size.height - 1f), 1.dp.toPx())
+                    drawPath(path, Color(0xB3FFFFFF), style = Stroke(1.4.dp.toPx()))
+                    drawLine(Color(0x40FFFFFF), Offset(0f, size.height - 1f), Offset(size.width, size.height - 1f), 1.dp.toPx())
                 }
             }
         } else Spacer(Modifier.weight(1f))
@@ -157,6 +189,6 @@ private fun ControlsPreview() {
             zoomStops = listOf(0.6f, 1f, 2f, 5f), ev = "+1.0 EV", shutter = "1/250", aperture = "f/2.8",
             kelvin = "5600K", tint = "+0.1 Tint", iso = "400", lookName = "Portra 400"),
         CameraActions(noop, noop, noop, noop, noop, noop, noop, {}, {}, {}, noop, {}, noop, noop,
-            noop, {}, {}, noop, noop, noop, noop, {}, noop, noop, noop, noop, noop, noop)
+            noop, {}, {}, {}, {}, {}, {}, noop, noop, noop, noop, {}, noop, noop, noop, noop, noop, noop)
     )
 }

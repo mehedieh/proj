@@ -107,6 +107,9 @@ class MainActivity : AppCompatActivity() {
     private var ssAuto = true
     private var wbKelvin: Int? = null
     private var wbTint = 0
+    /** Explicit AWB preset (CONTROL_AWB_MODE_*); overrides Kelvin/tint until either changes. */
+    private var wbPreset: Int? = null
+    private var dialParam = DialParam.EV
     private var focusAuto = true
     private var focusIdx = 0                  // 0 = infinity .. 100 = closest
     private var liveIso: Int? = null
@@ -116,6 +119,82 @@ class MainActivity : AppCompatActivity() {
     private var meterOffset = 0f
     private var tapFocusActive = false
     private var aeAfLocked = false
+
+    // ---------- right dial: Exposure / WB presets / AUTO ----------
+    private val wbPresetDefs = listOf(
+        CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT to "Daylight",
+        CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT to "Cloudy",
+        CameraMetadata.CONTROL_AWB_MODE_SHADE to "Shade",
+        CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT to "Tungsten",
+        CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT to "Fluorescent"
+    )
+
+    private fun supportedWbPresets(): List<Pair<Int, String>> {
+        val modes = caps?.awbModes ?: return emptyList()
+        return wbPresetDefs.filter { it.first in modes }
+    }
+
+    private fun wbPresetName(): String? =
+        wbPresetDefs.firstOrNull { it.first == wbPreset }?.second
+
+    private fun setWbPreset(mode: Int?) {
+        wbPreset = mode
+        b.cameraView.setWbPreset(mode)
+        updateWbCard()
+        updateExposureKeys()
+        syncCompose()
+    }
+
+    private fun onDialStep(dir: Int) {
+        when (dialParam) {
+            DialParam.EV -> {
+                val lo = caps?.evMin ?: 0; val hi = caps?.evMax ?: 0
+                if (hi <= lo) return
+                evSteps = (evSteps + dir).coerceIn(lo, hi)
+                b.cameraView.setEvSteps(evSteps)
+                configureEvDial()
+            }
+            DialParam.WB -> {
+                val presets = supportedWbPresets()
+                if (presets.isEmpty()) { toast("White balance presets aren't supported here"); return }
+                val cur = presets.indexOfFirst { it.first == wbPreset }
+                val next = if (cur < 0) {
+                    if (dir > 0) 0 else presets.lastIndex
+                } else (cur + dir).coerceIn(0, presets.lastIndex)
+                setWbPreset(presets[next].first)
+                return
+            }
+        }
+        syncCompose()
+    }
+
+    private fun onDialAuto() {
+        when (dialParam) {
+            DialParam.EV -> {
+                evSteps = 0
+                b.cameraView.setEvSteps(0)
+                configureEvDial()
+                toast("EV: 0")
+            }
+            DialParam.WB -> { setWbAuto(); toast("White balance: auto") }
+        }
+        syncCompose()
+    }
+
+    private fun dialAutoActive(): Boolean = when (dialParam) {
+        DialParam.EV -> evSteps == 0
+        DialParam.WB -> wbPreset == null && wbKelvin == null
+    }
+
+    private fun dialValueLabel(): String = when (dialParam) {
+        DialParam.EV -> {
+            val step = caps?.evStep ?: 0.5
+            val ev = evSteps * step
+            (if (ev > 0.01) "+" else if (ev < -0.01) "-" else "") +
+                String.format(Locale.US, "%.1f EV", abs(ev))
+        }
+        DialParam.WB -> wbPresetName() ?: wbKelvin?.let { "${it}K" } ?: "AUTO"
+    }
 
     // ---------- zoom ----------
     private var zoomInfo: CameraGLView.ZoomInfo? = null
@@ -128,7 +207,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- toggles (persisted) ----------
     private var flash = CameraGLView.Flash.OFF
-    private val timers = listOf(0, 3, 10)
+    private val timers = listOf(0, 3, 5, 10)
     private var timerIdx = 0
     private var gridMode = OverlayView.GRID_OFF
     private var levelOn = true
@@ -406,6 +485,13 @@ class MainActivity : AppCompatActivity() {
     private fun syncComposeLater() { if (composeReady) ui.post { syncCompose() } }
 
     private fun setupComposeControls() {
+        // Liquid Glass regions are in window px; GL needs its own surface origin.
+        b.cameraView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val loc = IntArray(2)
+            b.cameraView.getLocationInWindow(loc)
+            GlassRegions.originX = loc[0].toFloat()
+            GlassRegions.originY = loc[1].toFloat()
+        }
         // XML top bar / deck / zoom row are replaced by Compose; IDs stay for state logic.
         b.topBar.visibility = View.GONE
         b.deck.visibility = View.GONE
@@ -433,6 +519,13 @@ class MainActivity : AppCompatActivity() {
                 onSliderReset = { resetDial() },
                 onSliderDone = { showSlot(Slot.EXPOSURE) },
                 onTimer = { timerIdx = (timerIdx + 1) % timers.size; savePrefs(); updateChips() },
+                onTimerSelect = { sec ->
+                    timerIdx = timers.indexOf(sec).coerceAtLeast(0)
+                    savePrefs(); updateChips(); syncCompose()
+                },
+                onDialParam = { param -> dialParam = param; syncCompose() },
+                onDialStep = { dir -> onDialStep(dir) },
+                onDialAuto = { onDialAuto() },
                 onDial = { mode ->
                     when (mode) {
                         DialMode.AUTO -> { onAeKey(); showSlot(Slot.EXPOSURE) }
@@ -523,6 +616,8 @@ class MainActivity : AppCompatActivity() {
             mode = b.modeValue.text.toString(),
             manualSupported = caps?.manualSupported == true, wbSupported = caps?.wbManual != false,
             slider = composeSliderState(), timerSec = timers[timerIdx],
+            dialParam = dialParam, dialValueLabel = dialValueLabel(),
+            dialAutoActive = dialAutoActive(),
             dialMode = when { slot == Slot.DIAL && dialKind == Dial.WB -> DialMode.WB
                 slot == Slot.DIAL && dialKind == Dial.EV -> DialMode.EV
                 fullManual() -> DialMode.M else -> DialMode.AUTO },
@@ -735,9 +830,9 @@ class MainActivity : AppCompatActivity() {
         b.afText.text = if (focusAuto) "AF" else "MF"
         b.afText.setTextColor(if (focusAuto) ink else yellow)
         val k = wbKelvin
-        b.awbText.text = if (k == null) "AWB" else "WB"
-        b.awbText.setTextColor(if (k == null) warmGrey else yellow)
-        b.wbValue.text = if (k == null) "AUTO" else "${k}K"
+        b.awbText.text = if (k == null && wbPreset == null) "AWB" else "WB"
+        b.awbText.setTextColor(if (k == null && wbPreset == null) warmGrey else yellow)
+        b.wbValue.text = wbPresetName() ?: if (k == null) "AUTO" else "${k}K"
         b.wbValue.setTextColor(ink)
         b.tintValue.text = String.format(Locale.US, "%+.1f Tint", wbTint / 100f)
         b.tintValue.setTextColor(if (wbTint != 0) yellow else grey)
@@ -795,7 +890,7 @@ class MainActivity : AppCompatActivity() {
             val c = caps
             evSteps = if (c != null) p[2].toInt().coerceIn(c.evMin, c.evMax) else p[2].toInt()
             b.cameraView.setEvSteps(evSteps); configureEvDial()
-            wbKelvin = p[3].toIntOrNull(); wbTint = p[4].toInt()
+            wbKelvin = p[3].toIntOrNull(); wbTint = p[4].toInt(); wbPreset = null
             b.cameraView.setWhiteBalance(wbKelvin, wbTint); updateWbCard()
             timerIdx = p[5].toInt().coerceIn(0, timers.size - 1)
             updateChips(); savePrefs()
@@ -994,7 +1089,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- WB card ----------
     private fun onWbPad(k: Int?, t: Int, done: Boolean) {
-        wbKelvin = k; wbTint = t
+        wbKelvin = k; wbTint = t; wbPreset = null
         b.cameraView.setWhiteBalance(k, t)
         updateWbCard()
         updateParamBtn()
@@ -1002,7 +1097,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setWbAuto() {
-        wbKelvin = null; wbTint = 0
+        wbKelvin = null; wbTint = 0; wbPreset = null
         b.cameraView.setWhiteBalance(null, 0)
         b.wbPad.setValue(null, 0)
         updateWbCard()
@@ -1700,7 +1795,12 @@ class MainActivity : AppCompatActivity() {
         lookId = prefs.getString("look", LutLibrary.DEFAULT_ID) ?: LutLibrary.DEFAULT_ID
         aspectIdx = prefs.getInt("aspect", 0).coerceIn(0, aspects.size - 1)
         flash = CameraGLView.Flash.values().getOrElse(prefs.getInt("flash", 0)) { CameraGLView.Flash.OFF }
-        timerIdx = prefs.getInt("timer", 0).coerceIn(0, timers.size - 1)
+        timerIdx = if (prefs.contains("timerSec")) {
+            timers.indexOf(prefs.getInt("timerSec", 0)).coerceAtLeast(0)
+        } else {
+            // v8 stored an index into [0,3,10]; map it to seconds, then to the new list
+            timers.indexOf(listOf(0, 3, 10).getOrElse(prefs.getInt("timer", 0)) { 0 }).coerceAtLeast(0)
+        }
         b.cameraView.noiseMode = prefs.getInt("noiseMode", 0).coerceIn(0, 3)
         keepOriginal = prefs.getBoolean("keepOriginal", true)
         meOn = prefs.getBoolean("meOn", false)
@@ -1738,6 +1838,7 @@ class MainActivity : AppCompatActivity() {
             .putInt("aspect", aspectIdx)
             .putInt("flash", flash.ordinal)
             .putInt("timer", timerIdx)
+            .putInt("timerSec", timers[timerIdx])
             .putInt("grid", gridMode)
             .putBoolean("level", levelOn)
             .putBoolean("hist", histOn)

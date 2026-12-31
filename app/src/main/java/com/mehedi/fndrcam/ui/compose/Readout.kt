@@ -38,7 +38,7 @@ private fun ReadoutCell(icon: ImageVector?, text: String, dim: Boolean, onClick:
     Row(modifier.heightIn(min = 24.dp)
         .then(if (onClick != null) Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) { Icon(icon, null, Modifier.size(14.dp), tint = CamTokens.Icon); Spacer(Modifier.width(5.dp)) }
+        if (icon != null) { Icon(icon, null, Modifier.size(14.dp), tint = Color.White); Spacer(Modifier.width(5.dp)) }
         Text(text, color = if (dim) CamTokens.Muted else CamTokens.Ink, fontSize = if (dim) 10.5.sp else 11.5.sp, maxLines = 1)
     }
 }
@@ -76,9 +76,8 @@ fun SliderPanel(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    Box(modifier.background(if (state.olive) CamTokens.Olive else CamTokens.FaceBottom, RoundedCornerShape(28.dp))
-        .padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Column {
+    LiquidGlassSurface(modifier, RoundedCornerShape(28.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(state.title, color = if (state.olive) CamTokens.Accent else CamTokens.Muted, fontSize = 12.sp)
@@ -110,7 +109,7 @@ fun SliderPanel(
                     val x = size.width * i / (segments - 1)
                     val on = i.toFloat() / (segments - 1) <= state.fraction
                     val h = if (i % 6 == 0) 14.dp.toPx() else 8.dp.toPx()
-                    drawLine(if (on) CamTokens.Accent else Color(0xFF3A3A3A),
+                    drawLine(if (on) CamTokens.Accent else Color.White.copy(alpha = 0.35f),
                         Offset(x, cy - h / 2), Offset(x, cy + h / 2), strokeWidth = 2.dp.toPx())
                 }
                 val tx = size.width * state.fraction.coerceIn(0f, 1f)

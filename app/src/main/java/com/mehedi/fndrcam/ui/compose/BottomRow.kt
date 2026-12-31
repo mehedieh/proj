@@ -46,14 +46,15 @@ fun BottomRow(
         TactileSurface(Modifier.size(84.dp), CircleShape, enabled = !capturing,
             onClick = onShutter, contentDescription = "Shutter") {
             Box(Modifier.size(72.dp).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(Color(0xFF232323), Color(0xFF1A1A1A), Color(0xFF121212))))
-                .border(1.dp, Color(0xFF2A2A2A), CircleShape))
+                .background(Brush.radialGradient(listOf(Color(0x26FFFFFF), Color(0x0DFFFFFF), Color(0x33000000))))
+                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape))
         }
         Spacer(Modifier.weight(1f))
         TactileSurface(Modifier.size(width = 96.dp, height = 66.dp), RoundedCornerShape(16.dp),
+            amber = true,
             onClick = onLook, onLongClick = onLookLong, contentDescription = "Film recipe") {
             Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xFFF6E3AC), Color(0xFFF0D79A), Color(0xFFE7CD8F))),
+                Brush.verticalGradient(listOf(Color(0x66F6E3AC), Color(0x59F0D79A), Color(0x4DE7CD8F))),
                 RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(6.dp)) {
                     Icon(CamIcons.Film, null, Modifier.size(18.dp), tint = CamTokens.AccentInk)

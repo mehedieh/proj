@@ -1,6 +1,7 @@
 package com.mehedi.fndrcam.ui.compose
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,8 +32,9 @@ fun FocalStrip(
     val haptic = LocalHapticFeedback.current
     var dragAccum by remember { mutableFloatStateOf(0f) }
     var lastStop by remember { mutableFloatStateOf(current) }
+    LiquidGlassSurface(modifier.padding(horizontal = 18.dp), RoundedCornerShape(999.dp)) {
     Row(
-        modifier.fillMaxWidth()
+        Modifier.fillMaxWidth()
             .pointerInput(stops) {
                 detectHorizontalDragGestures(
                     onDragEnd = { dragAccum = 0f },
@@ -48,7 +50,7 @@ fun FocalStrip(
                     }
                 )
             }
-            .padding(horizontal = 18.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.Bottom
     ) {
@@ -75,6 +77,7 @@ fun FocalStrip(
                 Text("MM", color = Color(0x80EDEAE4), fontSize = 7.sp)
             }
         }
+    }
     }
 }
 
