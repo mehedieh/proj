@@ -91,7 +91,7 @@ class EditorActivity : AppCompatActivity() {
         Triple(R.drawable.ic_e_color, "Color", "Mixer"),
         Triple(R.drawable.ic_e_effects, "Effects", "Detail"),
         Triple(R.drawable.ic_e_looks, "Looks", "Profiles"),
-        Triple(R.drawable.ic_e_tools, "Tools", "5 tools")
+        Triple(R.drawable.ic_e_tools, "Tools", "6 tools")
     )
     private var curveChannel = 0
     private var hslBand = 0
@@ -556,7 +556,7 @@ class EditorActivity : AppCompatActivity() {
         1 -> "Mixer"
         2 -> "Detail"
         3 -> if (looksPanel.mode == 1) "Presets" else "Profiles"
-        else -> if (::tools.isInitialized && tools.active != null) tools.active!!.title else "5 tools"
+        else -> if (::tools.isInitialized && tools.active != null) tools.active!!.title else "6 tools"
     }
 
     private var selectedPill: MattePill? = null
@@ -843,6 +843,9 @@ class EditorActivity : AppCompatActivity() {
         data class Tool(val icon: Int, val title: String, val sub: String, val enabled: Boolean, val action: (() -> Unit)?)
         val tools = listOf(
             Tool(R.drawable.ic_e_crop, "Crop", "Ratios, free crop · saves a new copy", true) {
+                startActivity(Intent(this, CropActivity::class.java).putExtra("uri", uri.toString()))
+            },
+            Tool(R.drawable.ic_e_crop, "Rotate", "90° turns, straighten, flip · with crop, saves a new copy", true) {
                 startActivity(Intent(this, CropActivity::class.java).putExtra("uri", uri.toString()))
             },
             Tool(R.drawable.ic_e_masks, "Masks", countLabel(state.local.masks.size, "mask", "Radial, linear, brush, luminance, colour"), true) {
